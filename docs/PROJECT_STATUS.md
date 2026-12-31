@@ -1,6 +1,6 @@
 # 项目进度
 
-> 最后更新：2026-12-31（Panel miora 图像/视频支持与全链路隔离验证，未提交、未推送）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
+> 最后更新：2026-12-31（Panel miora 图像/视频支持与全链路隔离验证，已在新分支本地提交，未推送、未合并）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
 
 ## Panel miora 图像/视频支持与全链路隔离验证（2026-12-31，分支 `feat/panel-miora-and-media-models`）
 
@@ -14,7 +14,7 @@
   - Skill 真实 CLI 场景：图像 **12/12**、视频 **13/13** 场景通过（miora 出图/多图 edits/legacy mask/b64_json/webp/参数互斥与预检拒绝；miora 文生视频/首帧/尾帧/参考素材/legacy/免费 pixverse/`--no-audio`/body cap/非法模型拒绝），输出文件签名与 SHA-256 已记录；两个 Skill 通过 New API 网关的出图、视频、多图 edits 与 legacy mask edits 也均成功交付。
   - 独立评审：代码评审发现 1 HIGH（私网 opener 跨源重定向 SSRF）+ 6 MEDIUM + 1 LOW，安全评审 0 CRITICAL/HIGH + 3 MEDIUM + 2 LOW，均已逐项修复并补回归断言（私网跨源重定向拒绝、聚合媒体预算、缺省 action 视频预留、miora size 互斥、错误 URL 脱敏、请求体预算、唯一运行前缀与 run-owned 清理、场景请求形状断言、README 模型 ID 与验证范围同步）。
 - **仍未验证的范围**：真实 WorkBuddy/腾讯账号、真实 miora 出图/出片质量、真实积分计费与退款、公网 Raw 索引一键安装、用户的生产 `new-api-slave`（共享 PostgreSQL）部署。隔离 mock 验证只证明协议、参数、下载与凭据隔离行为正确，不等于真实模型输出质量或实际费用；2026-11-05/06 的 MiniMax/Kling 历史实测只覆盖当时的 1.1.x legacy 路径。
-- **分支与提交范围**：本轮在 `feat/panel-miora-and-media-models` 分支上完成源码、测试、文档与三份客户端 ZIP 更新；`index.json` 的 `workbuddy-panel-video` 条目已升级到 1.2.0（16 模型、双协议、`usageProfiles`、LF `plugin.js` SHA-256 已同步）。**尚未提交、未推送、未合并到 main**；后续提交须按 AGENTS.md 的版本与打包规则执行。
+- **分支与提交范围**：本轮在 `feat/panel-miora-and-media-models` 分支上完成源码、测试、文档与三份客户端 ZIP 更新；`index.json` 的 `workbuddy-panel-video` 条目已升级到 1.2.0（16 模型、双协议、`usageProfiles`、LF `plugin.js` SHA-256 已同步）。已完成**本地提交**（源码/测试/文档提交 `cf77479`、归档重建提交 `3521965`），**未推送、未合并到 main**；推送保护预演（`--range origin/main..HEAD`，120 个唯一 blob）通过，未使用 `--no-verify`。
 
 ## 文件分类盘点与本地冗余清理（2026-12-31）
 
