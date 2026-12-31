@@ -1,6 +1,6 @@
 # 项目进度
 
-> 最后更新：2026-12-31（Panel miora 图像/视频支持与全链路隔离验证，已在新分支本地提交，准备合并并推送）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
+> 最后更新：2026-12-31（Panel miora 图像/视频支持与全链路隔离验证，已合并并推送到 main）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
 
 ## Panel miora 图像/视频支持与全链路隔离验证（2026-12-31，分支 `feat/panel-miora-and-media-models`）
 
@@ -15,6 +15,7 @@
   - 独立评审：代码评审发现 1 HIGH（私网 opener 跨源重定向 SSRF）+ 6 MEDIUM + 1 LOW，安全评审 0 CRITICAL/HIGH + 3 MEDIUM + 2 LOW，均已逐项修复并补回归断言（私网跨源重定向拒绝、聚合媒体预算、缺省 action 视频预留、miora size 互斥、错误 URL 脱敏、请求体预算、唯一运行前缀与 run-owned 清理、场景请求形状断言、README 模型 ID 与验证范围同步）。
 - **仍未验证的范围**：真实 WorkBuddy/腾讯账号、真实 miora 出图/出片质量、真实积分计费与退款、公网 Raw 索引一键安装、用户的生产 `new-api-slave`（共享 PostgreSQL）部署。隔离 mock 验证只证明协议、参数、下载与凭据隔离行为正确，不等于真实模型输出质量或实际费用；2026-11-05/06 的 MiniMax/Kling 历史实测只覆盖当时的 1.1.x legacy 路径。
 - **分支与提交范围**：本轮在 `feat/panel-miora-and-media-models` 分支上完成源码、测试、文档与三份客户端 ZIP 更新；`index.json` 的 `workbuddy-panel-video` 条目已升级到 1.2.0（16 模型、双协议、`usageProfiles`、LF `plugin.js` SHA-256 已同步）。已完成**本地提交**（源码/测试/文档提交 `cf77479`、归档重建提交 `3521965`、状态记录提交 `4006fac`），**准备合并到 main 并推送**；推送保护预演（`--range origin/main..HEAD`，120 个唯一 blob）通过，未使用 `--no-verify`。
+- **发布结果（2026-12-31）**：功能分支以 `--no-ff` 合并为 `ce72e2689cf05f5ba7f7f948bbc22f9a194e86fe`，合并提交 `merge: integrate Panel miora video/image support`。该提交已推送到 `origin/main`，功能分支 `feat/panel-miora-and-media-models` 也已推送并保留。合并后 `origin/main` 与本地 `HEAD` 完全一致；GitHub 递归树为 119 个 blob、未截断，路径/SHA/大小与 `git ls-tree -r -l HEAD` 完全一致。固定提交 Raw 字节比对全部 MATCH：`index.json` 8,433、`video_wb2api_panel_newapi/plugin.js` 26,094（SHA-256 `4098892192eaf9800c951717d5562a29d1b9919a910a7a651562a3d5ed2d0c40`）、`video_wb2api_panel_newapi.zip` 29,584、`jihuarst-image.zip` 44,359、`jihuarst-video.zip` 31,085、`AGENTS.md` 36,409 字节。实际 pre-push 对 129 个唯一 blob 检查通过，未使用 `--no-verify`。
 - **本轮文件分类与测试基座整理**：保持十个产品目录和发布契约原位，不新建平行源码/归档位置。Panel 的 mock 上游、HTTPS COS、配置生成、真实 CLI 场景与 New API 全模型矩阵统一归入 `video_wb2api_panel_newapi/tests/docker/`，并新增 `README.md` 说明文件职责、启动/停止和产物边界；`evals/plugin_fixture.json` 保留在 Panel `evals/` 供官方 fixture 与离线测试共用，Panel 客户端 ZIP 保持 6 条目。`e2e_env.py` 使用唯一 run ID 生成容器名、网络、工作目录和 SQLite 路径，名称冲突 fail closed，停止只清理本次 run；Skill 场景通过环境变量接收 run-specific Panel 内部地址。删除 `jihuarst-image/scripts/__pycache__` 与 `jihuarst-video/scripts/__pycache__` 两个可再生缓存目录，未删除任何本地凭据、参考 DOCX、历史验证材料或忽略状态目录。
 - **最终隔离验证**：使用 run ID `final-161257-2096221` 重建真实 Panel、mock 上游/COS 与隔离 New API rc.53。`newapi_e2e.py` 全模型矩阵通过（8 视频、7 生图、b64_json、multipart 视频参考图、legacy mask、miora mask 拒绝、Range 206）；真实 CLI 场景图像 **12/12**、视频 **13/13** 通过，并断言输出签名/大小、上游请求形状与预检失败零提交。隔离 New API 初始配额不足时按 rc.53 行为停止该实例、仅修改其专属 SQLite 后重启，未触碰共享数据库或 `new-api-slave`。
 
