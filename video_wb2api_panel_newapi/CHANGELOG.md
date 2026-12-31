@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0 — 2026-12-31
+
+- 新增 `openai_image` 协议，支持 Panel 文生图、图生图和 legacy mask 局部重绘；图片同步结果通过 `immediate` SUCCESS 返回，视频仍由 New API 轮询。
+- 模型扩展到 8 个视频模型和 8 个图片模型，包括观测到的 miora ID；按协议分别声明 `models`，并新增图片专用 `usageProfiles`（`image_count` / `credit`）。miora 目录是动态观测样例，不承诺永久可用。
+- 模型路由改为 realm-aware：`cn:` / `global:` / `miora:` 原样保留，只有裸 legacy 模型补一次 `cn:`，裸 miora 模型保持原样，修复旧版对所有模型强制加 `cn:` 的问题。
+- 视频 `seconds` 严格要求正整数；multipart `input_reference` 改放到 Panel 兼容的 `image` data URL 占位符，原始文件上限 2 MiB，以适配 Panel 仅 JSON、4 MiB 请求体限制。
+- 图片请求仅允许 `n=1`，拒绝 Jihuarst 专用字段与非栅格输出格式；multipart 图片统一归一化为 JSON `image` 数组，`watermark` 字符串转布尔值，mask 仅允许 `hunyuan-image-alpha-edit`。
+- 图片提交使用字段白名单，剔除 `response_format` 和未知字段；图片响应验证非空 `data` 及 COS URL 后缀，支持 `url` / `b64_json` 混合结果。
+- 模型清单中使用 Panel 原生的 `global:minimax-h3` 形式，避免裸 `minimax-h3` 与 New API 内置 `hailuo` 插件的 `MiniMax-H3` 发生大小写不敏感的路由冲突；`cn:minimax-h3` 仍可显式透传，但不作为市场默认声明模型。
+- 视频下载改为 `credentialless: true`，返回对象不含 `headers` 或 `body`，不向 COS 发送 Panel key 或客户端头；COS 校验扩展为 `myqcloud.com` 与 `cos.tj-global.qq.com` 的严格主机/后缀白名单，要求 HTTPS、合法 1–65535 端口，拒绝 HTTP、userinfo 和双斜杠路径。
+- 视频完成用量读取 `seconds`、`size`、`usage.output_video_duration` 和 `usage.credit`，保留真实 `credit: 0`；图片完成按实际 `data.length` 结算，非对象结果安全返回空事实。
+- 独立评审修复：私网/回环 `--base-url` 的 opener 现在限制为**同源重定向**（跨源重定向拒绝，跨源 COS 下载仍走公网 IP 限制与凭据隔离）；Panel 本地媒体在 base64 编码前做聚合预算预检，JSON/multipart 展开后的请求体大小按 Panel 4 MiB/64 MiB 上限校验；缺省 action 且缺省 `seconds` 时仍按视频保守预留 `seconds=5`，不再误判为 `image_count`；miora 图片 `size` 与 `resolution`/`aspect_ratio` 互斥校验、`seconds` 严格十进制正整数校验、上游错误中的签名 URL 一并脱敏。
+- 新增 72 项离线测试（含 fixture 子测试）及 20 个官方 fixture case，覆盖 moejs 无 `URL` 全局的提交、查询、解码和下载路径；官方 `new-api plugin lint` 与 `plugin test --fixture`（20/20）在 rc.53 容器内通过。
+- 2026-12-31 在隔离的 New API rc.53 容器、真实编译的 wb2api-panel（上游 `f0cf9e2`）和 mock 腾讯上游/HTTPS COS 环境中完成端到端验证：全部 8 个声明视频模型完成提交→轮询→MP4 下载，7 个生图模型、图生图、legacy mask、b64_json、参数边界与 COS 零凭据下载均通过。该验证不含真实腾讯账号或付费调用，真实 miora 计费与输出质量仍未实测；历史 1.1.x MiniMax/Kling 实测范围不覆盖新增代码路径。
+
 ## 1.1.2 — 2026-11-06
 
 - 按用户提供的 New API 实测源码，将渠道地址和 COS 成品地址解析改为 moejs 兼容的受限字符串解析，不再依赖 `URL` 构造器。

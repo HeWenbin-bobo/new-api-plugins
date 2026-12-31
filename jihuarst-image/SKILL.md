@@ -1,18 +1,28 @@
 ---
 name: jihuarst-image
-description: Use when 用户要求使用 jihuarst 生成或编辑图片、需要上传参考图做图生图/局部重绘/多图融合，或指定 gpt-image-2.6-sunburst / gpt-image-2.6-exact / gpt-image-2.6-flare / gpt-image-2.5 / gpt-image-2.5-flare / gpt-image-2 / hunyuan-image-alpha / hunyuan-image-alpha-edit 出图，或需要生成 SVG、GIF、传递 2.6 新参数，或在多个 jihuarst API 地址之间自动切换完成出图。
+description: Use when 用户要求使用 jihuarst 或 WorkBuddy Panel 生成或编辑图片、需要上传参考图做图生图/局部重绘/多图融合，或指定 gpt-image-2.6-sunburst / gpt-image-2.6-exact / gpt-image-2.6-flare / gpt-image-2.5 / gpt-image-2.5-flare / gpt-image-2 / hunyuan-image-alpha / hunyuan-image-alpha-edit，或 Panel miora 模型 hy-image-3.5-official / hy-image-3.5 / nano-banana-3 / midjourney-v8.2 / gpt-image-2.6-sunburst-f 出图，或需要生成 SVG、GIF、传递 2.6 新参数、控制 miora 分辨率/宽高比/透明背景/水印/脚注，或在多个 jihuarst API 地址与本地 Panel 网关之间自动切换完成出图。
 ---
 
-# jihuarst 生图 / 改图
+# jihuarst / Panel 生图 / 改图
 
 使用 OpenAI 兼容接口出图，运行与离线测试均只依赖 Python 3.9+ 标准库。
+
+两种网关模式，按 `--gateway` 或 Base URL 自动识别：
+
+| 网关 | 识别规则 | edits 传输格式 |
+|---|---|---|
+| Jihuarst（默认） | 非 Panel 的默认四个地址，或 `--gateway jihuarst` | multipart/form-data |
+| WorkBuddy Panel | 端口 `7863`，或主机名包含 `panel` / `wb2api`，或 `--gateway panel` | JSON（`image` 数组） |
+
+`auto` 对每个 Base URL 独立识别，混合 URL 列表会分别使用各自的模型链与参数规则。
 
 两种模式，按是否传参考图自动选择：
 
 | 模式 | 触发条件 | 端点 | 传输格式 |
 |---|---|---|---|
 | 文生图 | 不传 `-r` | `POST /v1/images/generations` | JSON |
-| 参考图改图 | 传 `-r`（1 张或多张） | `POST /v1/images/edits` | multipart/form-data |
+| 参考图改图（Jihuarst） | 传 `-r`（1 张或多张） | `POST /v1/images/edits` | multipart/form-data |
+| 参考图改图（Panel） | 传 `-r` 且目标为 Panel | `POST /v1/images/edits` | JSON（`image` 为 data URL 数组） |
 
 ## 调用
 
@@ -25,7 +35,7 @@ python scripts/generate.py "详细图片描述提示词" -o "output.png"
 # 单张参考图改图
 python scripts/generate.py "把背景改成蓝色，保持人物不变" -r photo.png -o out.png
 
-# 多图参考融合（字段自动用 image[]）
+# 多图参考融合（Jihuarst 字段自动用 image[]；Panel 为 JSON image 数组）
 python scripts/generate.py "把这两张图的产品合成到同一张海报里" -r a.png -r b.png -o out.png
 
 # 局部重绘（mask 透明区域为可编辑区域，仅限单张参考图）
@@ -50,6 +60,30 @@ python scripts/generate.py "按标注修改" -r photo.png --markup annotation.pn
   --model gpt-image-2.6-exact -o edited.png
 python scripts/generate.py "按标注修改" --markup-json '{"layer":1}' \
   --model gpt-image-2.6-exact -o edited.png
+
+# Panel：miora 文生图（自动识别 :7863；默认 n=1、url 响应）
+python scripts/generate.py "一只柴犬" --base-url http://127.0.0.1:7863 \
+  --model hy-image-3.5-official --resolution 2K -o panel.png
+
+# Panel：nano-banana-3 使用分辨率 + 宽高比（与 --size 互斥）
+python scripts/generate.py "一只柴犬" --base-url http://127.0.0.1:7863 \
+  --model nano-banana-3 --resolution 4K --aspect-ratio 16:9 -o panel.png
+
+# Panel：关闭 miora 水印 / 脚注
+python scripts/generate.py "一只柴犬" --base-url http://127.0.0.1:7863 \
+  --model nano-banana-3 --no-watermark --footnote 0 -o panel.png
+
+# Panel：JSON edits（多图参考；也可显式 --gateway panel）
+python scripts/generate.py "融合两张图" --base-url http://127.0.0.1:7863 \
+  -r a.png -r b.png --model nano-banana-3 -o edited.png
+
+# Panel：局部重绘仅支持旧模型 hunyuan-image-alpha-edit
+python scripts/generate.py "把圈出的区域换成一只猫，遮罩外保持原样" \
+  --base-url http://127.0.0.1:7863 -r photo.png -m mask.png -o edited.png
+
+# Panel：强制 b64_json 响应（网关失败时仍可能回退 url 条目）
+python scripts/generate.py "一只柴犬" --base-url http://127.0.0.1:7863 \
+  --model nano-banana-3 --response-format b64_json -o panel.png
 ```
 
 也可从任意工作目录用脚本绝对路径调用。成功后会打印实际使用的 URL、模型、端点，以及上游重写后的提示词。
@@ -58,35 +92,42 @@ python scripts/generate.py "按标注修改" --markup-json '{"layer":1}' \
 
 | 参数 | 类型 | 实际发送 / 客户端行为 |
 |---|---|---|
-| `prompt` | 字符串 | 文生图写入 JSON `prompt`；改图写入 multipart 文本字段 |
+| `prompt` | 字符串 | 文生图写入 JSON `prompt`；改图写入 multipart 文本字段（Jihuarst）或 JSON（Panel） |
 | `-o, --output` | 本地路径 | 不进入 API 请求；默认 `jihuarst-image.png`，`-n>1` 时加 `-1/-2…` 后缀 |
-| `-r, --ref IMAGE` | 本地文件 | 单张作为 multipart `image` 上传，多张分别作为 `image[]` 上传；提供后切换至 edits，可重复使用 |
-| `-m, --mask` | 本地 PNG | 作为 multipart `mask` 上传；仅允许单张参考图，透明处为待编辑区域，与两种 markup 输入互斥 |
-| `--size` | `auto` 或 `宽x高` | 原样透传 `size`；网关实际生效范围见下方实测表 |
+| `-r, --ref IMAGE` | 本地文件 | Jihuarst：单张 multipart `image`，多张 `image[]`；Panel：JSON `image` 数组（data URL） |
+| `-m, --mask` | 本地 PNG | Jihuarst：multipart `mask`；Panel：JSON `mask` data URL，且仅允许 `hunyuan-image-alpha-edit`（或 `cn:` 前缀） |
+| `--size` | `auto` 或 `宽x高` | 原样透传 `size`；Panel miora 上 `auto` 会被省略且与 `--resolution`/`--aspect-ratio` 互斥 |
 | `--quality` | `low` / `medium` / `high` / `auto` | 原样透传 `quality` |
-| `--input-fidelity` | `low` / `high` | 仅 edits 请求发送 `input_fidelity` |
-| `--output-format` | `png` / `jpeg` / `webp` / `svg` / `gif` | 发送 `output_format`；`svg` / `gif` 仅限 2.6 并选择 2.6 链，普通光栅格式不改变模型链；显式旧模型与矢量格式组合在请求前失败 |
-| `--complexity` | `low` / `medium` / `high` | 仅 `gpt-image-2.6-*`；原样发送 `complexity` |
-| `--svg` | 任意非 null JSON | 仅 `gpt-image-2.6-*`；generations 保留原生 JSON 类型，edits 序列化为紧凑 JSON 文本字段 `svg`；宽松输入是网关兼容扩展 |
-| `--frame-count` | 整数 2–16 | 仅 `gpt-image-2.6-*`；发送 `frame_count`，表示单个 GIF 内的帧数，不增加 `data` 图片条目数 |
-| `--frame-duration-ms` | 整数，至少 20 | 仅 `gpt-image-2.6-*`；发送 `frame_duration_ms`；非法值在请求前拒绝 |
-| `--markup IMAGE` | 本地图片 | 仅 `gpt-image-2.6-*` edits；作为独立 multipart 文件 `markup` 上传，与 `--markup-json`、`--mask` 互斥且必须提供 `-r` |
-| `--markup-json JSON` | 任意非 null JSON | 仅 `gpt-image-2.6-*`；generations 保留原生 JSON 类型，edits 序列化为紧凑 JSON 文本字段 `markup`；与本地 `--markup`、`--mask` 互斥，可不带 `-r` |
-| `-n, --count` | 整数 1–10，默认 1 | 发送整数 `n`；实际交付张数在本地校验 |
-| `--timeout` | 正有限秒数，默认 180 | 仅控制客户端单次请求等待，不进入 API 请求；零、负数、NaN 和无穷大在请求前拒绝 |
+| `--input-fidelity` | `low` / `high` | 仅 Jihuarst edits 发送 `input_fidelity`；Panel 请求前拒绝 |
+| `--output-format` | `png` / `jpeg` / `webp` / `svg` / `gif` | Panel 仅允许 `png/jpeg/webp`；`svg/gif` 仅 Jihuarst 2.6 并选择 2.6 链 |
+| `--complexity` | `low` / `medium` / `high` | 仅 `gpt-image-2.6-*`；Panel 请求前拒绝 |
+| `--svg` | 任意非 null JSON | 仅 `gpt-image-2.6-*`；generations 保留原生 JSON 类型，edits 序列化为紧凑 JSON 文本字段 `svg`；Panel 请求前拒绝 |
+| `--frame-count` | 整数 2–16 | 仅 `gpt-image-2.6-*`；Panel 请求前拒绝 |
+| `--frame-duration-ms` | 整数，至少 20 | 仅 `gpt-image-2.6-*`；Panel 请求前拒绝 |
+| `--markup IMAGE` | 本地图片 | 仅 `gpt-image-2.6-*` edits；Panel 请求前拒绝 |
+| `--markup-json JSON` | 任意非 null JSON | 仅 `gpt-image-2.6-*`；Panel 请求前拒绝 |
+| `-n, --count` | 整数 1–10，默认 1 | Jihuarst 发送整数 `n`；Panel 只允许 `1`（否则请求前拒绝） |
+| `--timeout` | 正有限秒数 | 不进入 API 请求；省略时纯 Panel 地址默认 240，其余默认 180；显式值原样使用 |
+| `--gateway` | `auto` / `jihuarst` / `panel` | 强制或自动识别网关模式；`auto` 按端口 7863 或主机名 `panel`/`wb2api` 识别 Panel |
+| `--resolution` | 字符串 | 仅 Panel miora；如 `1K/2K/4K`，与非 `auto` 的 `--size` 互斥 |
+| `--aspect-ratio` | 字符串 | 仅 Panel miora；如 `16:9`，与非 `auto` 的 `--size` 互斥 |
+| `--background` | 字符串 | 仅 Panel miora；如 `transparent`，需模型支持 |
+| `--watermark` / `--no-watermark` | 布尔开关 | 仅 Panel miora；默认省略（保持上游水印开启），互斥 |
+| `--footnote` | ≤32 字符、无控制字符 | 仅 Panel miora；`0` 表示关闭水印脚注 |
+| `--response-format` | `url` / `b64_json` | Jihuarst 固定 `url`；Panel 原样发送，默认 `url` |
 | `--model` / `--base-url` | 模型 ID / 网关地址 | 限定候选范围；不扩展回退链 |
 | `--json` | CLI 开关 | 不进入 API 请求；成功时向 stdout 输出本地交付摘要 |
 
 ### 参数边界与后处理
 
-- 脚本固定请求 `response_format=url`，优先取得较小的 JSON 响应再下载图片，避免依赖数 MiB 的内嵌 base64 JSON；这是 Jihuarst 部署特定的兼容选择，不是 OpenAI GPT Image 官方合同，官方接口返回 base64。解析器仍兼容 `b64_json`、data URL 和 HTTP(S) 图片 URL。接口支持某字段不代表所选网关、模型会实现其语义。
-- `background` 和透明背景后处理**不是当前 CLI 参数**。需要透明背景时，应对成功保存的 PNG 另行做本地透明化处理，不得将其描述为上游直接交付。`--output-format` 只转发格式请求并保存上游实际返回的字节，不做本地格式转换；旧网关曾忽略 JPG/WebP 字段，最新请求因图片 URL 下载失败而不能确认当前格式语义。
+- Jihuarst 模式固定请求 `response_format=url`；Panel 模式可通过 `--response-format` 选择 `url` 或 `b64_json`。解析器兼容 `b64_json`、data URL 和 HTTP(S) 图片 URL，也接受 Panel 网关在 b64 请求失败时回退的 `url` 条目。接口支持某字段不代表所选网关、模型会实现其语义。
+- `background` 透明化后处理**不是当前 CLI 参数**。`--background transparent` 只向 Panel miora 模型透传背景请求（需模型支持），不保证输出 alpha；Jihuarst 模式仍应在拿到 PNG 后另行本地透明化。`--output-format` 只转发格式请求并保存上游实际返回的字节，不做本地格式转换。
 - 提示词、遮罩、模型与尺寸最终由上游解释；客户端验证文件数量、格式和保存结果，不保证构图、风格或遮罩外像素绝不变动。
 - `complexity`、`svg`、`frame_count`、`frame_duration_ms` 和两种 markup 输入只能与 `gpt-image-2.6-sunburst`、`gpt-image-2.6-exact`、`gpt-image-2.6-flare` 一起使用；`--output-format svg|gif` 同样受此限制。这是客户端的保守路由策略，不是 New API 的通用模型限制。显式选择非 2.6 模型会在请求前失败；未指定 `--model` 时，提供这些 2.6 选项后每个 URL 就只尝试这三个 2.6 模型，不会把参数发给旧模型。
 - `--svg` 和 `--markup-json` 不假设网关的具体对象结构：按已确认的设计，客户端接受任意非 null JSON，作为宽松兼容扩展原样转发。OpenAI 官方 `svg` 是包含 `model`、`reasoning` 的结构化配置，不是任意 JSON；官方 generations schema 不包含 `markup`，因此 generations 的 `--markup-json` 同样是 Jihuarst/New API 兼容扩展。New API 的 `json.RawMessage` 只证明值可以转发，不证明任意形状符合上游语义。multipart 中的 JSON 字段统一紧凑编码；`complexity`、`frame_count`、`frame_duration_ms` 使用十进制文本，generations 请求则保留原生 JSON 类型。
 - `frame_count=2..16` 和 `frame_duration_ms>=20` 采用官方输入范围，并在付费请求前校验。官方还定义默认 9 帧、默认 200 ms、帧时长取整至 10 ms 及编码上限 655350 ms；客户端不复制这些上游变换或额外上限。官方 markup 是 edits 的透明 PNG，叠加首图，方向校正后尺寸一致，且不能与 mask 同用；本地文件/JSON 与 mask 的互斥由客户端提前拒绝。
 - SVG 与 GIF 按上游返回的字节原样保存到用户指定的输出路径。SVG 只做有界根标签识别，**不会清理、转义、渲染或执行 SVG，也不会获取其引用的资源**；不得把保存成功描述为 SVG 已安全消毒或已视觉验收。客户端不会自动转换文件格式。
-- 提示词、数量、参考图、遮罩、2.6 参数与 markup 在付费请求前校验；参考图、遮罩和本地 markup 必须存在、非空且各不超过 64 MiB。输出目录在交付阶段创建，文件系统写入或恢复错误会触发后续选定组合，不作为输入错误提前终止。真实配置文件留在本地，不能进入文档、归档或命令参数。
+- 提示词、数量、参考图、遮罩、2.6 参数与 markup 在付费请求前校验；参考图、遮罩和本地 markup 必须存在、非空且各不超过 64 MiB。Panel 模式额外要求单参考图 ≤ 30 MiB、miora 参考图必须为 PNG/JPEG/WebP（按文件签名识别），并预估 JSON 改图请求体不超过 60 MiB（低于 Panel 64 MiB 上限）。输出目录在交付阶段创建，文件系统写入或恢复错误会触发后续选定组合，不作为输入错误提前终止。真实配置文件留在本地，不能进入文档、归档或命令参数。
 
 ## API Key
 
@@ -100,9 +141,44 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 
 不要在日志、回复或命令参数中显示 key。脚本始终从自身上一级的 `config.json` 读取，因此复制整个技能目录即可使用。除首选的 HTTP 入口外，其余默认回退地址均使用 HTTPS。
 
+## Panel 模型与参数规则（2026-12-31 契约支持）
+
+Panel 模型 ID **原样发送**：`cn:`/`global:`/`miora:` 前缀保持不变，裸名由 Panel 自行选择渠道；本 Skill 不自动补 `cn:`。
+
+| 类别 | 模型 ID | 说明 |
+|---|---|---|
+| 旧版（legacy） | `hunyuan-image-alpha`、`hunyuan-image-alpha-edit`、`cn:...` 形式、`global:hy-image-3.5` | 支持 mask（仅 `-edit`）；不发送 miora 专属字段 |
+| miora（实测目录，2026-12-30 intl `capabilities`） | `hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f`；CN 示例 `hy-image-3.5` | 目录随账号 `capabilities` 动态变化，不保证长期固定 |
+| 视频（非本 Skill） | `minimax-h3` | miora 视频模型，不是图片模型，勿与旧版 `minimax-video-h3` 混淆 |
+
+默认 Panel 回退链：
+- generations：`hy-image-3.5-official` → `hy-image-3.5` → `nano-banana-3` → `midjourney-v8.2` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha`
+- edits（无 mask）：`hy-image-3.5-official` → `hy-image-3.5` → `nano-banana-3` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha-edit`
+- edits（带 mask）：仅 `hunyuan-image-alpha-edit`
+- `global:hy-image-3.5` 不进入默认链，需显式 `--model` 指定。
+
+Panel 参数规则：
+
+| 规则 | 说明 |
+|---|---|
+| `n=1` | Panel HTTP 层拒绝 `n>1`，本 Skill 在请求前拒绝 |
+| miora `size` XOR `resolution`/`aspect_ratio` | 非 `auto` 的 `--size` 与两者互斥；`size=auto` 被省略，可与后两者同用 |
+| miora `mask` | 不支持；仅旧版 `hunyuan-image-alpha-edit`（含 `cn:` 形式）允许，`miora:` 前缀强制模型同样拒绝 |
+| miora `background` | 仅 `transparent` 且需模型支持；旧版模型不发送该字段 |
+| `output_format` | Panel 仅 `png/jpeg/webp`；`svg/gif` 在请求前拒绝 |
+| Jihuarst 扩展参数 | `complexity`/`svg`/`frame_count`/`frame_duration_ms`/`markup`/`input_fidelity` 在 Panel 请求前拒绝 |
+| miora 水印 | 默认开启；`--no-watermark` 或 `--footnote 0` 可关闭 |
+| miora `size` | 违反模型约束时网关会自动调整为合法候选，请检查实际输出像素/响应 `size` |
+| miora 响应 | 成功 JSON 为 `data:[{url}]` 或 `b64_json`，可能带 `size` 与 `usage.credit`（0 保留），无 `task_id`、无轮询 |
+| 超时 | 网关 miora 默认预算 180s；CLI 在纯 Panel 地址且未显式 `--timeout` 时默认 240s，Jihuarst 仍为 180s |
+| edits 传输 | JSON `image` 数组（data URL），**不是** multipart `image[]`；单图也为 1 元素数组 |
+| 参考图限制 | 单文件 ≤ 30 MiB；miora 参考图必须 PNG/JPEG/WebP（按魔数），GIF/BMP/SVG 请求前拒绝；JSON 请求体预估 ≤ 60 MiB |
+
+> Jihuarst 的“低总像素被抬升为 1254×1254”是 **Jihuarst 网关特定** 规则，不适用于 Panel；Panel miora 的尺寸约束由网关按模型目录自动调整。
+
 ## 强制回退顺序
 
-**URL 优先，模型其次。** 在当前 URL 上依次尝试全部模型，全部失败后切换到下一 URL：
+**URL 优先，模型其次。** 在当前 URL 上依次尝试全部模型，全部失败后切换到下一 URL。Jihuarst 默认地址使用下表；Panel 地址使用上节的 Panel 模型链。
 
 默认每个 URL 的 GPT 模型顺序为：`gpt-image-2.6-sunburst` → `gpt-image-2.6-exact` → `gpt-image-2.6-flare` → `gpt-image-2.5` → `gpt-image-2.5-flare` → `gpt-image-2`，随后按模式追加一个混元模型。
 
@@ -155,14 +231,15 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 
 ## 下载、失败回退与本地保存
 
-响应支持 `b64_json`、data URL 与 HTTP(S) 图片 URL；三种图片来源统一执行 64 MiB 单图上限、256 MiB 本次总图片上限和 PNG/JPEG/GIF/WebP 签名或有界 SVG 根标签校验，base64 在解码前也限制编码长度。远程图片下载发送普通 `Mozilla/5.0` User-Agent，不转发网关 API key；HTTP 200 响应头不代表完整交付。为防 SSRF，初始 URL 和每次重定向仅允许解析到公网 IP 的 HTTP(S) 地址，连接固定到已校验 IP 且不跟随系统代理，HTTPS 保留原主机名进行证书校验；私网、回环、链路本地、组播和保留地址会被拒绝。图片重定向响应会及时关闭，避免读取不受信任的多余响应体。
+响应支持 `b64_json`、data URL 与 HTTP(S) 图片 URL；三种图片来源统一执行 64 MiB 单图上限、256 MiB 本次总图片上限和 PNG/JPEG/GIF/WebP 签名或有界 SVG 根标签校验，base64 在解码前也限制编码长度。远程图片下载发送普通 `Mozilla/5.0` User-Agent，不转发网关 API key；HTTP 200 响应头不代表完整交付。为防 SSRF，初始 URL 和每次重定向仅允许解析到公网 IP 的 HTTP(S) 地址，连接固定到已校验 IP 且不跟随系统代理，HTTPS 保留原主机名进行证书校验；私网、回环、链路本地、组播和保留地址会被拒绝。Panel 的 COS 产物（如 `*.myqcloud.com`、`cos.tj-global.qq.com`）按公网地址下载且不携带 Panel key。图片重定向响应会及时关闭，避免读取不受信任的多余响应体。
 
-网络、HTTP、响应解析、图片下载、图片大小或格式校验、数量不足、空 `data`、非数组 `data`，以及本地输出写入或恢复失败，都会记录脱敏后的失败摘要并继续下一 URL/模型组合；非 HTTP(S) 或 HTTPS 降级重定向会拒绝当前组合并继续回退。**即使上游已返回图片产物且可能已计费，后续交付失败也不会终止回退，而会提交下一组合重新生图，可能产生重复费用。**只有所请求的完整图片集全部成功保存到本地才返回成功；不完整图片集不会被保存为成功结果。只有全部 28 个默认生成组合（或 2.6 参数 / 显式 `--model` / `--base-url` 限定的所有组合）均失败，才能说“本次未能完整保存所请求的图片”。最终错误会汇总各组合失败原因，并明确提示部分尝试可能已生成并计费、重试其他组合可能产生重复费用，请核对上游用量。
+网络、HTTP、响应解析、图片下载、图片大小或格式校验、数量不足、空 `data`、非数组 `data`，以及本地输出写入或恢复失败，都会记录脱敏后的失败摘要并继续下一 URL/模型组合；非 HTTP(S) 或 HTTPS 降级重定向会拒绝当前组合并继续回退。HTTP 错误若返回 JSON，会提取有界 `error.message`/`error.code` 并脱敏，否则保留原文截断回退。**即使上游已返回图片产物且可能已计费，后续交付失败也不会终止回退，而会提交下一组合重新生图，可能产生重复费用。**只有所请求的完整图片集全部成功保存到本地才返回成功；不完整图片集不会被保存为成功结果。只有全部默认组合（或 2.6 参数 / 显式 `--model` / `--base-url` / Panel 链限定的所有组合）均失败，才能说“本次未能完整保存所请求的图片”。最终错误会汇总各组合失败原因，并明确提示部分尝试可能已生成并计费、重试其他组合可能产生重复费用，请核对上游用量。
 
 完整图片集通过同目录临时文件写入、flush/fsync 后逐文件原子替换，替换前会备份已有目标。任一文件失败会清理临时文件并尽可能逆序恢复此前替换的旧文件；若文件系统也拒绝恢复，会保留未能恢复的备份并在错误中报告其路径，供手动恢复，不承诺跨文件绝对事务。
 
 > 首选地址 `http://222.211.75.198:3000` 是 **HTTP 明文连接**（非 HTTPS）：key、提示词与参考图在该链路上不加密，仅建议在可信内网/专线环境使用；公网环境可临时用 `--base-url` 跳过它。
 > `sg-api` 为网关 `/api/status` 公告的新加坡备用入口，已实测可用；若某段时间不可达会自动回退到其他地址。
+> Panel 常为本地/内网地址（如 `http://127.0.0.1:7863`）：`--base-url` 是显式信任该地址的操作，key 只发送到该同源地址；生成接口不跟随环境代理，重定向仅限同源且不降级到 HTTP。
 
 ## 网关实测能力（重要，避免误用）
 
@@ -201,4 +278,10 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 python -m unittest discover -s tests -v
 ```
 
-测试通过本地模拟 API 验证：URL/模型优先级、三个 2.6 模型与旧模型链、2.6 参数限定及原生 JSON/multipart 编码、`output_format` 普通文本编码与光栅/矢量模型选择、合法 GIF 帧范围及非法帧值请求前拒绝、`complexity` 枚举、非正/非有限 timeout 请求前拒绝、本地与 JSON markup、markup 与 mask/另一 markup 输入互斥及参考图要求、文生图与改图各自的混元模型链、`-edit` 不进入默认文生图链、显式模型覆盖、全部组合失败后的报错与重复费用提示、edits 与 generations 的自动切换、单图/多图 `image[]`/`mask` 字段、`size/quality/input_fidelity` 透传、JSON 里 `n` 保持整数、数量范围与多图编号输出、`data` 条目必须严格等于 `n`（额外条目也拒绝）、base64/data URL/远程 URL（含协议大小写）解析、SVG/GIF 字节原样保存及伪 SVG 拒绝、生成接口同源重定向与跨源 key 隔离、HTTPS 降级拒绝、截断错误正文回退、生成 JSON 与错误正文读取上限、单图与聚合图片大小上限和签名验证、HTTP(S) 图片重定向、下载不透传 key、下载发送 `Mozilla/5.0` UA、脱敏的下载 HTTP 状态/异常类别、SSRF 公网地址限制、DNS 混合地址与组播/保留地址拒绝、生产策略下的私网重定向拒绝、HTTPS IP 固定与 SNI、TLS 证书必需、禁用环境代理、图片重定向响应关闭、无图片条目回退、已有计费条目在下载/校验/数量/本地写入失败后继续回退、完整本地保存才成功、原子写入失败保护已有输出及临时文件清理、恢复失败时保留备份路径、key 脱敏。**不调用真实 API、不产生费用。**
+测试通过本地模拟 API 验证：URL/模型优先级、Jihuarst 与 Panel 网关自动识别及显式覆盖、Panel 默认 generations/edits/mask 模型链、Panel `n=1` 与 Jihuarst 扩展参数请求前拒绝、miora `size` 与 `resolution/aspect_ratio` 互斥及 `auto` 尺寸省略、mask 仅限旧版 `hunyuan-image-alpha-edit`、Panel JSON `image` 数组与原生 `n`/`watermark` 类型、miora 专属字段在旧版模型上省略、`cn:`/`global:`/`miora:` 模型名原样透传、miora 参考图 PNG/JPEG/WebP 魔数与 30 MiB/60 MiB 请求体限制、`response_format` 校验与 b64/url 混合响应、`revised_prompt` 缺失/非字符串安全处理、Panel JSON 错误 `error.message`/`code` 提取与脱敏、CLI Panel 标志校验与默认超时（Panel 240 / Jihuarst 180）、混合 URL 列表按各自网关规则执行，以及既有全部 Jihuarst 回归（三个 2.6 模型与旧模型链、2.6 参数限定及原生 JSON/multipart 编码、GIF 帧范围、非法 timeout、markup/mask 互斥、严格 `n` 数量、base64/data URL/远程 URL 解析、SVG/GIF 原样保存、同源重定向与跨源 key 隔离、HTTPS 降级拒绝、下载大小/签名/UA/SSRF 限制、原子写入与回滚、完整保存才成功）。**不调用真实 API、不产生费用。**
+
+## 验证范围声明
+
+- 2026-11 的实测记录仅针对 Jihuarst 网关及当时模型，不能外推到 Panel。
+- 本 Skill 的 Panel 模式已实现并通过离线契约测试与 2026-12-31 隔离 Docker 端到端验证（真实 wb2api-panel + mock 腾讯上游/COS + New API rc.53 插件通道，覆盖 miora 出图、多图 edits、legacy mask、b64_json、webp、参数互斥与预检拒绝）；真实 WorkBuddy 账号出图质量与实际计费未在本次付费实测中验证。
+- miora 模型目录来自 2026-12-30 intl `capabilities` 观测，随账号动态变化；以实际响应 `size`/`usage.credit` 为准。

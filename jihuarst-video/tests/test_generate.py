@@ -27,6 +27,11 @@ EXPECTED_URLS = [
     "https://sg-api.jihuarst.top",
 ]
 EXPECTED_MODELS = ["minimax-video-h3", "kling-video-v3"]
+EXPECTED_PANEL_MODELS = [
+    "minimax-h3", "minimax-video-h3", "kling-video-v3", "wan-3.0",
+    "custom-model-happywan", "custom-model-happywan-prime",
+    "seedance-2.5", "pixverse-video-v7-f",
+]
 PNG_BYTES = b"\x89PNG\r\n\x1a\njihuarst-test"
 MP4_BYTES = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00jihuarst-test"
 
@@ -85,8 +90,12 @@ class Handler(BaseHTTPRequestHandler):
         self.server.poll_count += 1
         status = self.server.task_statuses[index]
         result = {"id": self.server.task_id, "status": status}
+        if status in {"failed", "rejected", "cancelled", "lost"} and self.server.error_message:
+            result["error"] = {"code": "video_failed", "message": self.server.error_message}
         if status in {"completed", "succeeded"} and self.server.video_url:
             result["url"] = self.server.video_url
+        if status in {"completed", "succeeded"}:
+            result.update(self.server.completed_extra)
         self._send_json(200, json.dumps(result).encode())
 
     def _send_redirect(self) -> None:
@@ -184,7 +193,7 @@ class MemoryHTTPServer:
 def fake_api(statuses, *, task_statuses=None, task_id="task-1", invalid_json=False,
              video_url="https://cdn.example.invalid/video.mp4", redirect_target=None,
              redirect_path="/redirect", remote_video=False, download_body=MP4_BYTES,
-             download_status=200):
+             download_status=200, completed_extra=None):
     server = MemoryHTTPServer(("127.0.0.1", 0), Handler)
     server.statuses = statuses
     server.task_statuses = task_statuses or ["queued", "failed"]
@@ -198,6 +207,8 @@ def fake_api(statuses, *, task_statuses=None, task_id="task-1", invalid_json=Fal
         server.video_url = "/video/task-1.mp4"
     server.download_body = download_body
     server.download_status = download_status
+    server.completed_extra = completed_extra or {}
+    server.error_message = None
     server.download_authorization = None
     server.failed_download_paths = set()
     server.error_detail = "injected failure; sk-test-secret and test-key; " + "x" * 1000
@@ -1065,15 +1076,20 @@ class GenerateTests(unittest.TestCase):
         generate.assert_called_once_with(
             "cat", self.output, "test-key", ["http://127.0.0.1:1"], ["kling-video-v3"],
             timeout=2, poll_interval=0, max_wait=3, seconds=7, size="1280x720", reference=self.ref,
+            gateway="auto", resolution=None, aspect_ratio=None, last_image=None,
+            reference_images=[], reference_videos=[], reference_audios=[], audio=None,
+            allow_private_base=True,
         )
 
     def test_cli_invalid_model_is_rejected(self) -> None:
-        with mock.patch.object(self.module, "load_api_key") as load_key, \
-                mock.patch.object(self.module.sys, "stderr", new=io.StringIO()):
-            with self.assertRaises(SystemExit) as raised:
-                self.module.main(["cat", "--model", "unknown"])
-        self.assertNotEqual(0, raised.exception.code)
-        load_key.assert_not_called()
+        for model in ("", "unknown model", "unknown\nmodel"):
+            with self.subTest(model=model), \
+                    mock.patch.object(self.module, "load_api_key") as load_key, \
+                    mock.patch.object(self.module.sys, "stderr", new=io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    self.module.main(["cat", "--model", model])
+            self.assertNotEqual(0, raised.exception.code)
+            load_key.assert_not_called()
 
     def test_cli_json_success_fields(self) -> None:
         result = self.module.GenerationResult("http://127.0.0.1:1", "minimax-video-h3", "task-1", self.output)
@@ -1095,6 +1111,545 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertIn("[REDACTED]", stderr.getvalue())
         self.assertNotIn("test-key", stderr.getvalue())
+
+
+class PanelGatewayTests(GenerateTests):
+    """Offline contract tests for Panel/miora video submissions."""
+
+    def test_panel_model_catalog_is_ordered(self) -> None:
+        self.assertEqual(EXPECTED_PANEL_MODELS, self.module.PANEL_MODELS)
+        self.assertEqual(
+            ["minimax-h3", "wan-3.0", "custom-model-happywan",
+             "custom-model-happywan-prime", "seedance-2.5", "pixverse-video-v7-f"],
+            self.module.MIORA_VIDEO_MODELS,
+        )
+        self.assertEqual(4 * 1024 * 1024, self.module.PANEL_MAX_JSON_BODY_BYTES)
+
+    def test_gateway_auto_detects_panel_port_and_hostnames(self) -> None:
+        cases = {
+            "http://127.0.0.1:7863": "panel",
+            "https://panel.example.invalid": "panel",
+            "https://WB2API.example.invalid/v1": "panel",
+            "https://api.jihuarst.top": "jihuarst",
+            "http://222.211.75.198:3000": "jihuarst",
+        }
+        for url, expected in cases.items():
+            with self.subTest(url=url):
+                self.assertEqual(expected, self.module.resolve_gateway(url))
+
+    def test_gateway_explicit_mode_overrides_detection(self) -> None:
+        self.assertEqual("panel", self.module.resolve_gateway("https://api.jihuarst.top", "panel"))
+        self.assertEqual("jihuarst", self.module.resolve_gateway("http://127.0.0.1:7863", "jihuarst"))
+
+    def test_gateway_rejects_unknown_mode_and_malformed_urls(self) -> None:
+        cases = [
+            ("http://example.invalid", "unknown"),
+            ("http://example.invalid:bad", "auto"),
+            ("not a url", "auto"),
+            ("ftp://example.invalid", "auto"),
+            ("", "auto"),
+        ]
+        for url, gateway in cases:
+            with self.subTest(url=url, gateway=gateway), self.assertRaises(ValueError):
+                self.module.resolve_gateway(url, gateway)
+
+    def test_panel_default_chain_uses_panel_models_and_exact_total(self) -> None:
+        panel_url = "http://127.0.0.1:7863"
+        with self.assertRaisesRegex(RuntimeError, "8 次 URL/模型组合"):
+            with mock.patch.object(
+                self.module, "_read_json", side_effect=OSError("offline")
+            ) as read_json:
+                self.module.generate_video(
+                    "cat", self.output, "test-key", [panel_url],
+                    timeout=2, poll_interval=0, max_wait=2,
+                )
+        self.assertEqual(8, read_json.call_count)
+        models = [json.loads(call.args[0].data)["model"] for call in read_json.call_args_list]
+        self.assertEqual(EXPECTED_PANEL_MODELS, models)
+
+    def test_mixed_gateway_urls_use_independent_default_chains(self) -> None:
+        urls = ["https://api.jihuarst.top", "http://127.0.0.1:7863"]
+        with self.assertRaisesRegex(RuntimeError, "10 次 URL/模型组合"):
+            with mock.patch.object(
+                self.module, "_read_json", side_effect=OSError("offline")
+            ) as read_json:
+                self.module.generate_video(
+                    "cat", self.output, "test-key", urls,
+                    timeout=2, poll_interval=0, max_wait=2,
+                )
+        models = [json.loads(call.args[0].data)["model"] for call in read_json.call_args_list]
+        self.assertEqual(EXPECTED_MODELS + EXPECTED_PANEL_MODELS, models)
+
+    def test_explicit_model_pins_single_panel_model(self) -> None:
+        with fake_api([500, 500]) as (server, url):
+            with self.assertRaisesRegex(RuntimeError, "1 次 URL/模型组合"):
+                self.module.generate_video(
+                    "cat", self.output, "test-key", [url], ["minimax-h3"],
+                    gateway="panel", timeout=2, poll_interval=0, max_wait=2,
+                )
+        self.assertEqual(["minimax-h3"], [r["payload"]["model"] for r in server.requests])
+        self.assertEqual(1, server.post_count)
+
+    def test_explicit_model_terminal_failure_does_not_switch_models(self) -> None:
+        with fake_api([200, 200], task_statuses=["queued", "failed"]) as (server, url):
+            with self.assertRaisesRegex(RuntimeError, "1 次 URL/模型组合"):
+                self.module.generate_video(
+                    "cat", self.output, "test-key", [url], ["minimax-h3"],
+                    gateway="panel", timeout=2, poll_interval=0, max_wait=2,
+                )
+        self.assertEqual(1, server.post_count)
+
+    def test_terminal_panel_task_failure_allows_next_selected_model(self) -> None:
+        with fake_api([200, 200], task_statuses=["queued", "failed"]) as (server, url):
+            with self.assertRaisesRegex(RuntimeError, "2 次 URL/模型组合"):
+                self.module.generate_video(
+                    "cat", self.output, "test-key", [url], ["minimax-h3", "wan-3.0"],
+                    gateway="panel", timeout=2, poll_interval=0, max_wait=2,
+                )
+        self.assertEqual(2, server.post_count)
+
+    def test_invalid_model_ids_fail_before_any_request(self) -> None:
+        cases = ["", " ", "a b", "a\nb", "a\tb", "a\x00b", "a\x7fb"]
+        with fake_api([200]) as (server, url):
+            for model in cases:
+                with self.subTest(model=repr(model)), self.assertRaises(ValueError):
+                    self.module.generate_video(
+                        "cat", self.output, "test-key", [url], [model],
+                        gateway="panel", timeout=2, poll_interval=0, max_wait=2,
+                    )
+        self.assertEqual([], server.requests)
+
+    def test_panel_seconds_must_be_positive_integer(self) -> None:
+        with fake_api([200]) as (server, url):
+            for seconds in (5.5, 1.2, 0, -1, math.nan, math.inf):
+                with self.subTest(seconds=seconds), self.assertRaises(ValueError):
+                    self.module.generate_video(
+                        "cat", self.output, "test-key", [url], ["minimax-h3"],
+                        gateway="panel", seconds=seconds,
+                        timeout=2, poll_interval=0, max_wait=2,
+                    )
+        self.assertEqual([], server.requests)
+
+    def test_panel_seconds_is_json_number_and_duration_omitted(self) -> None:
+        with fake_api([200], task_statuses=["queued", "completed"], video_url=None) as (server, url):
+            self.module.generate_video(
+                "cat", self.output, "test-key", [url], ["minimax-h3"],
+                gateway="panel", seconds=4, timeout=2, poll_interval=0, max_wait=2,
+            )
+        payload = server.requests[0]["payload"]
+        self.assertEqual(4, payload["seconds"])
+        self.assertIsInstance(payload["seconds"], int)
+        self.assertNotIn("duration", payload)
+        self.assertNotIn("wait", payload)
+
+    def test_panel_reference_maps_to_image_not_input_reference(self) -> None:
+        with fake_api([200], task_statuses=["queued", "completed"], video_url=None) as (server, url):
+            self.module.generate_video(
+                "move", self.output, "test-key", [url], ["minimax-h3"],
+                gateway="panel", reference=self.ref,
+                timeout=2, poll_interval=0, max_wait=2,
+            )
+        payload = server.requests[0]["payload"]
+        self.assertTrue(payload["image"].startswith("data:image/png;base64,"))
+        self.assertNotIn("input_reference", payload)
+
+    def test_panel_model_ids_are_sent_verbatim(self) -> None:
+        models = ["minimax-h3", "cn:minimax-h3", "global:minimax-h3", "miora:global:minimax-h3"]
+        for model in models:
+            with self.subTest(model=model):
+                request = self.module._build_submit_request(
+                    "http://127.0.0.1:7863", model, "cat", "test-key", 4, None, None,
+                    mode="panel",
+                )
+                self.assertEqual(model, json.loads(request.data)["model"])
+                self.assertNotIn("input_reference", json.loads(request.data))
+
+    def test_last_image_requires_first_frame_before_requests(self) -> None:
+        last = Path(self.tempdir.name) / "last.png"
+        last.write_bytes(PNG_BYTES)
+        with fake_api([200]) as (server, url):
+            with self.assertRaisesRegex(ValueError, "尾帧.*首帧"):
+                self.module.generate_video(
+                    "move", self.output, "test-key", [url], ["minimax-h3"],
+                    gateway="panel", last_image=last,
+                    timeout=2, poll_interval=0, max_wait=2,
+                )
+        self.assertEqual([], server.requests)
+
+    def test_last_image_and_first_frame_are_both_data_urls(self) -> None:
+        last = Path(self.tempdir.name) / "last.png"
+        last.write_bytes(PNG_BYTES)
+        with fake_api([200], task_statuses=["queued", "completed"], video_url=None) as (server, url):
+            self.module.generate_video(
+                "move", self.output, "test-key", [url], ["minimax-h3"],
+                gateway="panel", reference=self.ref, last_image=last,
+                timeout=2, poll_interval=0, max_wait=2,
+            )
+        payload = server.requests[0]["payload"]
+        self.assertTrue(payload["image"].startswith("data:image/png;base64,"))
+        self.assertTrue(payload["last_image"].startswith("data:image/png;base64,"))
+
+    def test_frames_and_reference_media_are_mutually_exclusive(self) -> None:
+        last = Path(self.tempdir.name) / "last.png"
+        last.write_bytes(PNG_BYTES)
+        video = Path(self.tempdir.name) / "ref.mp4"
+        video.write_bytes(b"video")
+        cases = [
+            {"reference": self.ref, "reference_images": [self.ref]},
+            {"last_image": last, "reference": self.ref, "reference_videos": [video]},
+            {"reference": self.ref, "reference_audios": [self.ref]},
+        ]
+        with fake_api([200]) as (server, url):
+            for kwargs in cases:
+                with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "不能同时"):
+                    self.module.generate_video(
+                        "move", self.output, "test-key", [url], ["minimax-h3"],
+                        gateway="panel", timeout=2, poll_interval=0, max_wait=2, **kwargs,
+                    )
+        self.assertEqual([], server.requests)
+
+    def test_reference_media_arrays_and_mime_types(self) -> None:
+        video = Path(self.tempdir.name) / "ref.mp4"
+        video.write_bytes(b"video")
+        audio = Path(self.tempdir.name) / "ref.mp3"
+        audio.write_bytes(b"audio")
+        wav = Path(self.tempdir.name) / "ref.wav"
+        wav.write_bytes(b"wav")
+        with fake_api([200], task_statuses=["queued", "completed"], video_url=None) as (server, url):
+            self.module.generate_video(
+                "move", self.output, "test-key", [url], ["minimax-h3"],
+                gateway="panel", reference_images=[self.ref],
+                reference_videos=[video], reference_audios=[audio, wav],
+                timeout=2, poll_interval=0, max_wait=2,
+            )
+        payload = server.requests[0]["payload"]
+        self.assertEqual(1, len(payload["reference_images"]))
+        self.assertEqual(1, len(payload["reference_videos"]))
+        self.assertEqual(2, len(payload["reference_audios"]))
+        self.assertTrue(payload["reference_videos"][0].startswith("data:video/mp4;base64,"))
+        self.assertTrue(payload["reference_audios"][0].startswith("data:audio/mpeg;base64,"))
+        self.assertTrue(payload["reference_audios"][1].startswith("data:audio/wav;base64,"))
+
+    def test_missing_and_empty_reference_media_fail_before_requests(self) -> None:
+        missing = Path(self.tempdir.name) / "missing.png"
+        empty = Path(self.tempdir.name) / "empty.mp4"
+        empty.write_bytes(b"")
+        with fake_api([200]) as (server, url):
+            for kwargs in ({"reference_images": [missing]}, {"reference_videos": [empty]}):
+                with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                    self.module.generate_video(
+                        "move", self.output, "test-key", [url], ["minimax-h3"],
+                        gateway="panel", timeout=2, poll_interval=0, max_wait=2, **kwargs,
+                    )
+        self.assertEqual([], server.requests)
+
+    def test_oversize_reference_media_fails_before_requests(self) -> None:
+        huge = Path(self.tempdir.name) / "huge.mp4"
+        with mock.patch.object(self.module, "REFERENCE_VIDEO_MAX_BYTES", 2):
+            huge.write_bytes(b"123")
+            with fake_api([200]) as (server, url):
+                with self.assertRaisesRegex(ValueError, "大小上限"):
+                    self.module.generate_video(
+                        "move", self.output, "test-key", [url], ["minimax-h3"],
+                        gateway="panel", reference_videos=[huge],
+                        timeout=2, poll_interval=0, max_wait=2,
+                    )
+        self.assertEqual([], server.requests)
+
+    def test_panel_json_body_cap_fails_before_http_submit(self) -> None:
+        large = Path(self.tempdir.name) / "large.png"
+        large.write_bytes(b"x" * 2_900_000)
+        with fake_api([200]) as (server, url):
+            with self.assertRaisesRegex(ValueError, "4 MiB"):
+                self.module.generate_video(
+                    "move", self.output, "test-key", [url], ["minimax-h3"],
+                    gateway="panel", reference=large,
+                    timeout=2, poll_interval=0, max_wait=2,
+                )
+        self.assertEqual(0, server.post_count)
+        self.assertEqual([], server.requests)
+
+    def test_audio_true_false_and_omitted(self) -> None:
+        for audio, expected in ((True, True), (False, False), (None, None)):
+            with self.subTest(audio=audio):
+                request = self.module._build_submit_request(
+                    "http://127.0.0.1:7863", "minimax-h3", "cat", "test-key", 4, None, None,
+                    mode="panel", audio=audio,
+                )
+                payload = json.loads(request.data)
+                if expected is None:
+                    self.assertNotIn("audio", payload)
+                else:
+                    self.assertIs(expected, payload["audio"])
+
+    def test_resolution_aspect_ratio_and_size_are_forwarded(self) -> None:
+        request = self.module._build_submit_request(
+            "http://127.0.0.1:7863", "minimax-h3", "cat", "test-key", 4, "1280x720", None,
+            mode="panel", resolution="768P", aspect_ratio="16:9",
+        )
+        payload = json.loads(request.data)
+        self.assertEqual("768P", payload["resolution"])
+        self.assertEqual("16:9", payload["aspect_ratio"])
+        self.assertEqual("1280x720", payload["size"])
+
+    def test_jihuarst_rejects_panel_only_options_before_requests(self) -> None:
+        cases = [
+            {"last_image": self.ref, "reference": self.ref},
+            {"reference_images": [self.ref]},
+            {"reference_videos": [self.ref]},
+            {"reference_audios": [self.ref]},
+            {"resolution": "768P"},
+            {"aspect_ratio": "16:9"},
+            {"audio": True},
+        ]
+        with fake_api([200]) as (server, url):
+            for kwargs in cases:
+                with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "仅 Panel"):
+                    self.module.generate_video(
+                        "cat", self.output, "test-key", [url], ["minimax-video-h3"],
+                        gateway="jihuarst", timeout=2, poll_interval=0, max_wait=2, **kwargs,
+                    )
+        self.assertEqual([], server.requests)
+
+    def test_result_url_priority_url_videos_data_content(self) -> None:
+        cases = [
+            ({"url": "first", "videos": [{"url": "second"}], "data": [{"url": "third"}]},
+             ["first", "second", "third", "content"]),
+            ({"videos": [{"url": "second"}], "data": [{"url": "third"}]},
+             ["second", "third", "content"]),
+            ({"data": [{"url": "third"}]}, ["third", "content"]),
+            ({}, ["content"]),
+        ]
+        for extra, expected in cases:
+            with self.subTest(extra=extra):
+                calls = []
+
+                def download(url, output, key, base, timeout, **kwargs):
+                    calls.append(url)
+                    if url != expected[-1] and url != "content":
+                        raise self.module.VideoDownloadError("next")
+                    if url == "content":
+                        raise self.module.VideoDownloadError("stop")
+                    return output
+
+                with fake_api([200], task_statuses=["queued", "completed"],
+                              video_url=None, completed_extra=extra) as (server, url), \
+                        mock.patch.object(self.module, "_download_video", side_effect=download):
+                    if expected[-1] == "content":
+                        with self.assertRaises(self.module.PaidDeliveryError):
+                            self.module.generate_video(
+                                "cat", self.output, "test-key", [url], ["minimax-h3"],
+                                gateway="panel", timeout=2, poll_interval=0, max_wait=2,
+                            )
+                content = url + "/v1/videos/task-1/content"
+                actual = [content if item == "content" else item for item in calls]
+                wanted = [content if item == "content" else item for item in expected]
+                self.assertEqual(wanted, actual)
+
+    def test_duplicate_result_urls_are_tried_once(self) -> None:
+        cos = "https://cdn.example.invalid/video.mp4"
+        with fake_api([200], task_statuses=["queued", "completed"],
+                      video_url=cos, completed_extra={"data": [{"url": cos}]}) as (server, url), \
+                mock.patch.object(self.module, "_download_video", return_value=self.output) as download:
+            self.module.generate_video(
+                "cat", self.output, "test-key", [url], ["minimax-h3"],
+                gateway="panel", timeout=2, poll_interval=0, max_wait=2,
+            )
+        self.assertEqual(1, download.call_count)
+
+    def test_cos_download_failure_falls_back_to_same_origin_content(self) -> None:
+        with fake_api([200], task_statuses=["queued", "completed"],
+                      video_url="https://cdn.example.invalid/video.mp4") as (server, url), \
+                mock.patch.object(self.module, "_download_video",
+                                  side_effect=[self.module.VideoDownloadError("COS failed"),
+                                               self.output]) as download:
+            result = self.module.generate_video(
+                "cat", self.output, "test-key", [url], ["minimax-h3"],
+                gateway="panel", timeout=2, poll_interval=0, max_wait=2,
+            )
+        self.assertEqual("task-1", result.task_id)
+        self.assertEqual(2, download.call_count)
+        self.assertEqual(1, server.post_count)
+
+    def test_all_download_candidates_fail_preserves_paid_task(self) -> None:
+        with fake_api([200], task_statuses=["queued", "completed"],
+                      video_url="https://cdn.example.invalid/video.mp4") as (server, url), \
+                mock.patch.object(self.module, "_download_video",
+                                  side_effect=self.module.VideoDownloadError("failed")):
+            with self.assertRaises(self.module.PaidDeliveryError) as raised:
+                self.module.generate_video(
+                    "cat", self.output, "test-key", [url], ["minimax-h3", "wan-3.0"],
+                    gateway="panel", timeout=2, poll_interval=0, max_wait=2,
+                )
+        self.assertIn("task-1", str(raised.exception))
+        self.assertIn("任务已计费", str(raised.exception))
+        self.assertEqual(1, server.post_count)
+
+    def test_terminal_reason_is_included_redacted_and_bounded(self) -> None:
+        with fake_api([200], task_statuses=["queued", "failed"]) as (server, url):
+            server.error_message = (
+                "bad test-key https://cos.example.invalid/video.mp4 " + "x" * 500
+            )
+            with self.assertRaisesRegex(RuntimeError, "视频任务终止，状态: failed"):
+                self.module.generate_video(
+                    "cat", self.output, "test-key", [url], ["minimax-h3"],
+                    gateway="panel", timeout=2, poll_interval=0, max_wait=2,
+                )
+
+    def test_poll_terminal_reason_helper_strips_urls_and_secrets(self) -> None:
+        body = {"error": {"message": "test-key https://example.invalid " + "x" * 300}}
+        reason = self.module._terminal_reason(body, "test-key")
+        self.assertNotIn("test-key", reason)
+        self.assertNotIn("https://", reason)
+        self.assertLessEqual(len(reason), 200)
+
+    def test_explicit_private_panel_base_submit_poll_and_content(self) -> None:
+        with fake_api([200], task_statuses=["queued", "completed"], video_url=None) as (server, url):
+            result = self.module.generate_video(
+                "cat", self.output, "test-key", [url], ["minimax-h3"],
+                gateway="panel", allow_private_base=True,
+                timeout=2, poll_interval=0, max_wait=2,
+            )
+        self.assertEqual(MP4_BYTES, self.output.read_bytes())
+        self.assertEqual("Bearer test-key", server.download_authorization)
+        self.assertEqual("task-1", result.task_id)
+
+    def test_private_base_redirect_to_other_private_host_is_rejected(self) -> None:
+        with fake_api([200], redirect_path="/v1/videos") as (source, source_url), \
+                fake_api([200], task_statuses=["queued", "completed"]) as (target, target_url):
+            source.redirect_target = target_url + "/v1/videos"
+            with self.assertRaisesRegex(RuntimeError, "私网网关请求不允许跨源重定向"):
+                self.module.generate_video(
+                    "cat", self.output, "test-key", [source_url], ["minimax-h3"],
+                    gateway="panel", allow_private_base=True,
+                    timeout=2, poll_interval=0, max_wait=2,
+                )
+        self.assertEqual(0, target.post_count)
+        self.assertEqual([], target.requests)
+
+    def test_private_base_same_origin_redirect_is_allowed(self) -> None:
+        with fake_api([200], redirect_path="/v1/videos", task_statuses=["queued", "completed"]) as (server, url):
+            server.redirect_target = url + "/v1/videos/final"
+            # The fixture returns 307 only on redirect_path; the final path
+            # produces the normal submission response, so the same-origin
+            # redirect must be followed rather than rejected.
+            result = self.module.generate_video(
+                "cat", self.output, "test-key", [url], ["minimax-h3"],
+                gateway="panel", allow_private_base=True,
+                timeout=2, poll_interval=0, max_wait=2,
+            )
+        self.assertEqual("task-1", result.task_id)
+        self.assertEqual(MP4_BYTES, self.output.read_bytes())
+        paths = [r["path"] for r in server.requests]
+        self.assertIn("/v1/videos", paths)
+        self.assertIn("/v1/videos/final", paths)
+
+    def test_panel_media_budget_rejects_oversize_before_encoding(self) -> None:
+        huge = Path(self.tempdir.name) / "huge.bin"
+        with huge.open("wb") as fh:
+            fh.seek(3_000_000)
+            fh.write(b"\x00")
+        with self.assertRaisesRegex(ValueError, "Panel 视频 JSON 请求体"):
+            self.module.generate_video(
+                "cat", self.output, "test-key", ["http://127.0.0.1:7863"], ["minimax-h3"],
+                reference=huge, gateway="panel", allow_private_base=True,
+                timeout=2, poll_interval=0, max_wait=2,
+            )
+
+    def test_media_budget_counts_multiple_references_before_http(self) -> None:
+        big = Path(self.tempdir.name) / "big.bin"
+        with big.open("wb") as fh:
+            fh.seek(2_000_000)
+            fh.write(b"\x00")
+        with self.assertRaisesRegex(ValueError, "Panel 视频 JSON 请求体"):
+            self.module.generate_video(
+                "cat", self.output, "test-key", ["http://127.0.0.1:7863"], ["minimax-h3"],
+                reference_images=[big, big], gateway="panel", allow_private_base=True,
+                timeout=2, poll_interval=0, max_wait=2,
+            )
+
+    def test_private_base_disabled_rejects_loopback_preconnect(self) -> None:
+        self.module._JSON_OPENER = self.module._build_opener()
+        with fake_api([200]) as (server, url), \
+                mock.patch.object(self.module.socket, "create_connection") as connect:
+            with self.assertRaisesRegex(RuntimeError, "公网"):
+                self.module.generate_video(
+                    "cat", self.output, "test-key", [url], ["minimax-h3"],
+                    gateway="panel", allow_private_base=False,
+                    timeout=2, poll_interval=0, max_wait=2,
+                )
+        connect.assert_not_called()
+        self.assertEqual([], server.requests)
+
+    def test_cross_origin_loopback_download_stays_public_only(self) -> None:
+        with fake_api([200], task_statuses=["queued", "completed"]) as (api, api_url), \
+                fake_api([200], remote_video=True) as (remote, remote_url):
+            api.video_url = remote_url + "/video/task-1.mp4"
+            with mock.patch.object(
+                self.module, "_download_video",
+                side_effect=self.module.VideoDownloadError("public-IP check rejected COS URL"),
+            ) as download:
+                with self.assertRaises(self.module.PaidDeliveryError):
+                    self.module.generate_video(
+                        "cat", self.output, "test-key", [api_url], ["minimax-h3"],
+                        gateway="panel", allow_private_base=True,
+                        timeout=2, poll_interval=0, max_wait=2,
+                    )
+        self.assertNotIn("opener", download.call_args_list[0].kwargs)
+        self.assertIsNotNone(download.call_args_list[1].kwargs["opener"])
+        self.assertEqual(1, api.post_count)
+
+    def test_cli_panel_options_and_explicit_private_base(self) -> None:
+        result = self.module.GenerationResult("http://127.0.0.1:7863", "minimax-h3", "task-1", self.output)
+        last = Path(self.tempdir.name) / "last.png"
+        last.write_bytes(PNG_BYTES)
+        with mock.patch.object(self.module, "load_api_key", return_value="test-key"), \
+                mock.patch.object(self.module, "generate_video", return_value=result) as generate:
+            status = self.module.main([
+                "cat", "--base-url", "http://127.0.0.1:7863", "--gateway", "panel",
+                "--model", "minimax-h3", "--seconds", "4", "--resolution", "768P",
+                "--aspect-ratio", "16:9", "-r", str(self.ref), "--last-image", str(last),
+                "--audio", "--timeout", "2", "--poll-interval", "0", "--max-wait", "3",
+            ])
+        self.assertEqual(0, status)
+        kwargs = generate.call_args.kwargs
+        self.assertEqual("panel", kwargs["gateway"])
+        self.assertEqual("768P", kwargs["resolution"])
+        self.assertEqual("16:9", kwargs["aspect_ratio"])
+        self.assertEqual(last, kwargs["last_image"])
+        self.assertIs(True, kwargs["audio"])
+        self.assertIs(True, kwargs["allow_private_base"])
+
+    def test_cli_default_chain_keeps_private_base_disabled(self) -> None:
+        result = self.module.GenerationResult("https://api.jihuarst.top", "minimax-video-h3", "task-1", self.output)
+        with mock.patch.object(self.module, "load_api_key", return_value="test-key"), \
+                mock.patch.object(self.module, "generate_video", return_value=result) as generate:
+            self.assertEqual(0, self.module.main(["cat"]))
+        self.assertIs(False, generate.call_args.kwargs["allow_private_base"])
+
+    def test_cli_no_audio_and_repeatable_reference_flags(self) -> None:
+        result = self.module.GenerationResult("http://127.0.0.1:7863", "minimax-h3", "task-1", self.output)
+        with mock.patch.object(self.module, "load_api_key", return_value="test-key"), \
+                mock.patch.object(self.module, "generate_video", return_value=result) as generate:
+            status = self.module.main([
+                "cat", "--base-url", "http://127.0.0.1:7863", "--no-audio",
+                "--reference-image", str(self.ref), "--reference-image", str(self.ref),
+                "--reference-video", str(self.ref), "--reference-audio", str(self.ref),
+            ])
+        self.assertEqual(0, status)
+        kwargs = generate.call_args.kwargs
+        self.assertIs(False, kwargs["audio"])
+        self.assertEqual([self.ref, self.ref], kwargs["reference_images"])
+        self.assertEqual([self.ref], kwargs["reference_videos"])
+        self.assertEqual([self.ref], kwargs["reference_audios"])
+
+    def test_python_39_syntax_compatibility(self) -> None:
+        import ast
+        source = SCRIPT.read_text(encoding="utf-8")
+        try:
+            ast.parse(source, filename=str(SCRIPT), feature_version=(3, 9))
+        except TypeError:
+            self.skipTest("当前 Python 不支持 feature_version 语法检查")
 
 
 if __name__ == "__main__":

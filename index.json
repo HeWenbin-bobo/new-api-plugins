@@ -40,31 +40,156 @@
       "name": "WorkBuddy Panel Video",
       "icon": "Kling.Color",
       "description": {
-        "en": "Video generation through a workbuddy2api-panel gateway",
-        "zh": "通过 workbuddy2api-panel 网关生成视频"
+        "en": "Video and image generation through a workbuddy2api-panel gateway, including miora models",
+        "zh": "通过 workbuddy2api-panel 网关生成视频和图片（含 miora 模型）"
       },
       "models": [
         "minimax-video-h3",
-        "kling-video-v3"
+        "kling-video-v3",
+        "global:minimax-h3",
+        "wan-3.0",
+        "custom-model-happywan",
+        "custom-model-happywan-prime",
+        "seedance-2.5",
+        "pixverse-video-v7-f",
+        "hunyuan-image-alpha",
+        "hunyuan-image-alpha-edit",
+        "global:hy-image-3.5",
+        "hy-image-3.5",
+        "hy-image-3.5-official",
+        "nano-banana-3",
+        "midjourney-v8.2",
+        "gpt-image-2.6-sunburst-f"
       ],
       "protocols": [
         {
           "name": "openai_video",
           "models": [
             "minimax-video-h3",
-            "kling-video-v3"
+            "kling-video-v3",
+            "global:minimax-h3",
+            "wan-3.0",
+            "custom-model-happywan",
+            "custom-model-happywan-prime",
+            "seedance-2.5",
+            "pixverse-video-v7-f"
+          ]
+        },
+        {
+          "name": "openai_image",
+          "models": [
+            "hunyuan-image-alpha",
+            "hunyuan-image-alpha-edit",
+            "global:hy-image-3.5",
+            "hy-image-3.5",
+            "hy-image-3.5-official",
+            "nano-banana-3",
+            "midjourney-v8.2",
+            "gpt-image-2.6-sunburst-f"
           ]
         }
       ],
-      "latest": "1.1.2",
+      "latest": "1.2.0",
       "versions": [
         {
-          "version": "1.1.2",
+          "version": "1.2.0",
           "path": "video_wb2api_panel_newapi/plugin.js",
-          "sha256": "22bf7fea88956fabf72e2ec2635fcc6c47922e1c5de5e2be66117a9316758daf",
+          "sha256": "4098892192eaf9800c951717d5562a29d1b9919a910a7a651562a3d5ed2d0c40",
           "minApiVersion": 1,
           "kind": "task",
           "baseUrl": "http://127.0.0.1:7863"
+        }
+      ],
+      "usageSchema": {
+        "seconds": {
+          "type": "number",
+          "unit": "second",
+          "description": {
+            "en": "Video generation unit price",
+            "zh": "视频生成单价"
+          }
+        },
+        "resolution": {
+          "enum": [
+            "720P",
+            "768P",
+            "1080P",
+            "2K",
+            "1440P",
+            "4K",
+            "480P"
+          ],
+          "description": {
+            "en": "Output video resolution",
+            "zh": "输出视频分辨率"
+          }
+        },
+        "credit": {
+          "type": "number",
+          "unit": "credit",
+          "description": {
+            "en": "WorkBuddy credit unit price",
+            "zh": "WorkBuddy 积分单价"
+          }
+        }
+      },
+      "usageExamples": [
+        {
+          "label": "720P · 5s",
+          "facts": {
+            "seconds": 5,
+            "resolution": "720P",
+            "credit": 1
+          }
+        },
+        {
+          "label": "1080P · 10s",
+          "facts": {
+            "seconds": 10,
+            "resolution": "1080P",
+            "credit": 1
+          }
+        }
+      ],
+      "usageProfiles": [
+        {
+          "models": [
+            "hunyuan-image-alpha",
+            "hunyuan-image-alpha-edit",
+            "global:hy-image-3.5",
+            "hy-image-3.5",
+            "hy-image-3.5-official",
+            "nano-banana-3",
+            "midjourney-v8.2",
+            "gpt-image-2.6-sunburst-f"
+          ],
+          "schema": {
+            "image_count": {
+              "type": "number",
+              "unit": "count",
+              "description": {
+                "en": "Generated image count",
+                "zh": "生成图片张数"
+              }
+            },
+            "credit": {
+              "type": "number",
+              "unit": "credit",
+              "description": {
+                "en": "WorkBuddy credit unit price",
+                "zh": "WorkBuddy 积分单价"
+              }
+            }
+          },
+          "examples": [
+            {
+              "label": "1 image",
+              "facts": {
+                "image_count": 1,
+                "credit": 1
+              }
+            }
+          ]
         }
       ]
     },

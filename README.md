@@ -19,7 +19,7 @@
 | 模块 | 类型 | 能力 | 入口 |
 |:---|:---|:---|:---|
 | **WorkBuddy Video Hub** | New API Task Plugin | 仅将 OpenAI Video 请求转发至 **wb2api Hub**（不兼容 Panel），支持文生视频、图生视频、任务轮询与内容代理 | [使用文档](./video_wb2api_hub_newapi/README.md) |
-| **WorkBuddy Panel Video** | New API Task Plugin | 仅将 OpenAI Video 请求转发至 **wb2api Panel**（不兼容 Hub），支持 COS 成品地址白名单及密钥隔离 | [使用文档](./video_wb2api_panel_newapi/README.md) |
+| **WorkBuddy Panel Video** | New API Task Plugin | 通过 **wb2api Panel** 生成视频与图片（不兼容 Hub），支持 legacy 与第一方 miora 模型、COS 成品白名单及密钥隔离 | [使用文档](./video_wb2api_panel_newapi/README.md) |
 | **Jihuarst Image** | Agent Skill | 文生图、参考图改图、多图融合、局部重绘；多入口与多模型自动回退 | [技能说明](./jihuarst-image/SKILL.md) |
 | **Jihuarst Video** | Agent Skill | 文生视频、单张参考图生视频、异步任务轮询、MP4 下载与双模型回退 | [技能说明](./jihuarst-video/SKILL.md) |
 | **Zaiwen Image Generation** | Agent Skill | 通过在问 OpenAI 兼容 Images API 生成及编辑图像 | [技能说明](./zaiwen-image-generation/SKILL.md) |
@@ -85,11 +85,17 @@ flowchart LR
 
 > 添加的是上方 **Raw `index.json` 地址**，不是 GitHub 仓库主页。插件位于子目录不影响安装；索引中的 `versions[].path` 会精确定位源码，并通过 SHA-256 固定当前版本。
 
-5. 若使用 wb2api Panel，改为安装 **WorkBuddy Panel Video**，key 为 `workbuddy-panel-video`，默认端口为 `7863`。不要混用 Hub 与 Panel 插件；Panel 的 COS 白名单及实测限制见其文档。
+5. 若使用 wb2api Panel，改为安装 **WorkBuddy Panel Video**（当前 1.2.0），key 为 `workbuddy-panel-video`，默认端口为 `7863`。不要混用 Hub 与 Panel 插件；Panel 的 COS 白名单及实测限制见其文档。
+   - **视频模型（8 个）**：`minimax-video-h3`、`kling-video-v3`、`global:minimax-h3`、`wan-3.0`、`custom-model-happywan`、`custom-model-happywan-prime`、`seedance-2.5`、`pixverse-video-v7-f`。
+   - **图片模型（8 个）**：`hunyuan-image-alpha`、`hunyuan-image-alpha-edit`、`global:hy-image-3.5`、`hy-image-3.5`、`hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f`。
+   - 该插件同时声明 `openai_video` 与 `openai_image` 协议，**需要支持这些协议的 New API 版本（本轮实测为 `v1.0.0-rc.53`）**；旧版 New API 可能无法加载。渠道类型仍为 `Task Plugin (61)`，`setting.task_plugin_key = workbuddy-panel-video`，渠道 `models` 应覆盖要调用的模型（默认与 `meta.models` 一致）。
+   - 视频走 `POST /v1/videos` → 轮询 `GET /v1/videos/{task_id}` → 下载 `GET /v1/videos/{task_id}/content`；图片走 `POST /v1/images/generations`（JSON）与 `POST /v1/images/edits`（JSON/multipart），同步返回 `data[].url` 或 `b64_json`。miora 模型目录由上游 `capabilities` 动态下发，清单只代表已观测样例，`-f` 后缀模型当前活动限免，不承诺永久免费。
 6. 若使用文档解析，安装 **Local Document OCR**，key 为 `local-ocr`，将渠道 Base URL 指向独立部署的 OCR 任务网关并选择七种模型之一（默认 `mineru-pipeline-cpu`）。插件不包含 OCR 模型、推理服务或文档存储；私有网关的部署和鉴权由其管理员负责。默认网关地址为明文 HTTP，仅适合可信回环/私网；跨不可信网络时应使用具备正常证书校验的 HTTPS，避免密钥与文档在传输中暴露。
 7. 若使用本地决策模型，安装 **Local Decisions**，key 为 `local-decisions`。插件按模型固定路由：两个 Piccolo 模型转发到 `127.0.0.1:18083`，`Jev-Omni-12B-Q4_K_M` 转发到 `127.0.0.1:18503`，这三个模型都不会使用渠道 Base URL，因此运行时必须与 New API 同机部署。如需改到别的主机，必须同时修改插件源码的 `MODEL_BASE_URLS` 与 `meta.allowedHosts`，并按新版本重新计算索引 `sha256`。CPU 推理较慢，渠道超时建议不低于 60 秒。插件不包含模型权重或推理服务。
 
 渠道及接口的完整配置见 [WorkBuddy Video Hub 文档](./video_wb2api_hub_newapi/README.md)、[WorkBuddy Panel Video 文档](./video_wb2api_panel_newapi/README.md)、[Local OCR 插件文档](./local-ocr-task-plugin/README.md) 和 [Local Decisions 插件文档](./local-decisions-plugin/README.md)。
+
+> **Panel 插件计费提示：** 视频用量事实为 `seconds`、`resolution`、`credit`，图片用量事实为 `image_count`、`credit`（由插件 `usageProfiles` 按模型分组）。在 New API 的模型价格/任务表达式里用 `u("seconds")`、`u("resolution")`、`u("credit")`、`u("image_count")` 读取这些事实；**不要用裸 `image_count`**（它属于 chat 请求数量，不是任务插件返回的图片数）。图片每次只生成 1 张（`n=1`），miora 的 `usage.credit` 如实透传（免费活动模型可为 0）。
 
 ## 安装 Skill
 

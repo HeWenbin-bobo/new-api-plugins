@@ -1,0 +1,509 @@
+{
+  "cases": [
+    {
+      "name": "video submit preserves legacy cn prefix and wait false",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "action": "text_to_video",
+          "model": "minimax-video-h3",
+          "upstreamModel": "minimax-video-h3",
+          "baseUrl": "http://127.0.0.1:7863",
+          "apiKey": "test-key",
+          "requestBody": {
+            "model": "minimax-video-h3",
+            "prompt": "A bird",
+            "seconds": 5
+          }
+        }
+      ],
+      "expected": {
+        "url": "http://127.0.0.1:7863/v1/videos/generations",
+        "method": "POST",
+        "headers": {
+          "Authorization": "Bearer test-key",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "model": "cn:minimax-video-h3",
+          "prompt": "A bird",
+          "seconds": 5,
+          "wait": false
+        },
+        "action": "text_to_video"
+      }
+    },
+    {
+      "name": "miora video submit keeps the bare model name",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "action": "image_to_video",
+          "model": "client-alias",
+          "upstreamModel": "minimax-h3",
+          "baseUrl": "http://127.0.0.1:7863/prefix",
+          "apiKey": "test-key",
+          "requestBody": {
+            "model": "client-alias",
+            "prompt": "A bird",
+            "seconds": 8,
+            "image": "data:image/png;base64,AA=="
+          }
+        }
+      ],
+      "expected": {
+        "url": "http://127.0.0.1:7863/prefix/v1/videos/generations",
+        "method": "POST",
+        "headers": {
+          "Authorization": "Bearer test-key",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "model": "minimax-h3",
+          "prompt": "A bird",
+          "seconds": 8,
+          "image": "data:image/png;base64,AA==",
+          "wait": false
+        },
+        "action": "image_to_video"
+      }
+    },
+    {
+      "name": "image generation submit uses a whitelisted body",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "action": "text_to_image",
+          "model": "hunyuan-image-alpha",
+          "upstreamModel": "hunyuan-image-alpha",
+          "baseUrl": "http://127.0.0.1:7863",
+          "apiKey": "test-key",
+          "requestBody": {
+            "model": "hunyuan-image-alpha",
+            "prompt": "A bird",
+            "n": 1,
+            "size": "1024x1024",
+            "response_format": "b64_json",
+            "unknown": "drop"
+          }
+        }
+      ],
+      "expected": {
+        "url": "http://127.0.0.1:7863/v1/images/generations",
+        "method": "POST",
+        "headers": {
+          "Authorization": "Bearer test-key",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "model": "cn:hunyuan-image-alpha",
+          "prompt": "A bird",
+          "n": 1,
+          "size": "1024x1024"
+        },
+        "action": "text_to_image"
+      }
+    },
+    {
+      "name": "image edit submit preserves file placeholders",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "action": "image_to_image",
+          "model": "hunyuan-image-alpha-edit",
+          "upstreamModel": "cn:hunyuan-image-alpha-edit",
+          "baseUrl": "http://127.0.0.1:7863",
+          "apiKey": "test-key",
+          "requestBody": {
+            "model": "hunyuan-image-alpha-edit",
+            "prompt": "Edit",
+            "n": 1,
+            "image": [
+              {
+                "__fileRef": "file-1",
+                "encoding": "dataUrl",
+                "maxBytes": 8388608
+              }
+            ],
+            "mask": {
+              "__fileRef": "file-2",
+              "encoding": "dataUrl",
+              "maxBytes": 8388608
+            },
+            "watermark": false
+          }
+        }
+      ],
+      "expected": {
+        "url": "http://127.0.0.1:7863/v1/images/edits",
+        "method": "POST",
+        "headers": {
+          "Authorization": "Bearer test-key",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "model": "cn:hunyuan-image-alpha-edit",
+          "prompt": "Edit",
+          "n": 1,
+          "image": [
+            {
+              "__fileRef": "file-1",
+              "encoding": "dataUrl",
+              "maxBytes": 8388608
+            }
+          ],
+          "mask": {
+            "__fileRef": "file-2",
+            "encoding": "dataUrl",
+            "maxBytes": 8388608
+          },
+          "watermark": false
+        },
+        "action": "image_to_image"
+      }
+    },
+    {
+      "name": "video submit response retains the upstream task id",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "action": "text_to_video"
+        },
+        {
+          "statusCode": 200,
+          "body": {
+            "id": "panel-task-1",
+            "task_id": "panel-task-1",
+            "object": "video",
+            "status": "queued"
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "panel-task-1",
+        "taskData": {
+          "id": "panel-task-1",
+          "task_id": "panel-task-1",
+          "object": "video",
+          "status": "queued"
+        }
+      }
+    },
+    {
+      "name": "image submit response completes immediately",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "action": "text_to_image",
+          "publicTaskId": "public-image-1"
+        },
+        {
+          "statusCode": 200,
+          "body": {
+            "data": [
+              {
+                "url": "https://bucket.cos.ap-hongkong.myqcloud.com/images/one.png?sign=fixture"
+              }
+            ],
+            "size": "1024x1024"
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "public-image-1",
+        "taskData": {
+          "data": [
+            {
+              "url": "https://bucket.cos.ap-hongkong.myqcloud.com/images/one.png?sign=fixture"
+            }
+          ],
+          "size": "1024x1024"
+        },
+        "immediate": {
+          "status": "SUCCESS",
+          "progress": "100%",
+          "url": "https://bucket.cos.ap-hongkong.myqcloud.com/images/one.png?sign=fixture"
+        }
+      }
+    },
+    {
+      "name": "image submit rejects an empty data array",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "action": "text_to_image",
+          "publicTaskId": "public-image-1"
+        },
+        {
+          "statusCode": 200,
+          "body": {
+            "data": []
+          }
+        }
+      ],
+      "expectedError": "non-empty data array"
+    },
+    {
+      "name": "completed video parses the nested result URL",
+      "hook": "parseTaskResult",
+      "args": [
+        {},
+        {
+          "id": "panel-task-1",
+          "object": "video",
+          "status": "completed",
+          "progress": 100,
+          "data": [
+            {
+              "url": "https://aigc-output-video-1326893053.cos.ap-guangzhou.myqcloud.com/outputs/example.mp4?sign=fixture"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "status": "SUCCESS",
+        "url": "https://aigc-output-video-1326893053.cos.ap-guangzhou.myqcloud.com/outputs/example.mp4?sign=fixture"
+      }
+    },
+    {
+      "name": "in progress video preserves percentage",
+      "hook": "parseTaskResult",
+      "args": [
+        {},
+        {
+          "status": "in_progress",
+          "progress": 42
+        }
+      ],
+      "expected": {
+        "status": "IN_PROGRESS",
+        "progress": "42%"
+      }
+    },
+    {
+      "name": "failed video exposes a sanitized reason",
+      "hook": "parseTaskResult",
+      "args": [
+        {},
+        {
+          "status": "failed",
+          "error": {
+            "code": "video_failed",
+            "message": "generation denied"
+          }
+        }
+      ],
+      "expected": {
+        "status": "FAILURE",
+        "reason": "generation denied"
+      }
+    },
+    {
+      "name": "video reservation defaults to five seconds",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "action": "text_to_video",
+          "requestBody": {
+            "prompt": "A bird",
+            "resolution": "768P"
+          }
+        }
+      ],
+      "expected": {
+        "seconds": 5,
+        "resolution": "768P"
+      }
+    },
+    {
+      "name": "image reservation is one image",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "action": "text_to_image",
+          "requestBody": {
+            "prompt": "A bird",
+            "n": 1
+          }
+        }
+      ],
+      "expected": {
+        "image_count": 1
+      }
+    },
+    {
+      "name": "video completion preserves reported zero credit",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "action": "text_to_video"
+        },
+        {
+          "status": "SUCCESS"
+        },
+        {
+          "object": "video",
+          "status": "completed",
+          "seconds": "5",
+          "size": "768P",
+          "usage": {
+            "credit": 0
+          }
+        }
+      ],
+      "expected": {
+        "seconds": 5,
+        "resolution": "768P",
+        "credit": 0
+      }
+    },
+    {
+      "name": "image completion counts delivered images",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "action": "text_to_image"
+        },
+        {
+          "status": "SUCCESS"
+        },
+        {
+          "data": [
+            {
+              "b64_json": "AA=="
+            }
+          ],
+          "usage": {
+            "credit": 0
+          }
+        }
+      ],
+      "expected": {
+        "image_count": 1,
+        "credit": 0
+      }
+    },
+    {
+      "name": "successful video exposes one MP4 artifact",
+      "hook": "listArtifacts",
+      "args": [
+        {
+          "taskId": "public-video-1",
+          "status": "SUCCESS",
+          "action": "text_to_video",
+          "data": {
+            "object": "video",
+            "status": "completed"
+          }
+        }
+      ],
+      "expected": [
+        {
+          "key": "video",
+          "type": "video",
+          "mimeType": "video/mp4"
+        }
+      ]
+    },
+    {
+      "name": "successful image has no video artifact",
+      "hook": "listArtifacts",
+      "args": [
+        {
+          "taskId": "public-image-1",
+          "status": "SUCCESS",
+          "action": "text_to_image",
+          "data": {
+            "data": [
+              {
+                "url": "https://bucket.myqcloud.com/images/one.png"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "content request is credentialless with no headers or body",
+      "hook": "buildContentRequest",
+      "args": [
+        {
+          "artifactKey": "video",
+          "apiKey": "test-key",
+          "data": {
+            "object": "video",
+            "status": "completed",
+            "videos": [
+              {
+                "url": "https://sub.cos.tj-global.qq.com/outputs/example.mp4?sign=fixture"
+              }
+            ]
+          },
+          "clientRequest": {
+            "method": "GET",
+            "headers": {
+              "Range": "bytes=0-99",
+              "Authorization": "Bearer client-key"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "url": "https://sub.cos.tj-global.qq.com/outputs/example.mp4?sign=fixture",
+        "method": "GET",
+        "credentialless": true
+      }
+    },
+    {
+      "name": "content request rejects a non-COS host",
+      "hook": "buildContentRequest",
+      "args": [
+        {
+          "artifactKey": "video",
+          "data": {
+            "url": "https://public.miora.qq.com/outputs/example.mp4"
+          },
+          "clientRequest": {
+            "method": "GET",
+            "headers": {}
+          }
+        }
+      ],
+      "expectedError": "host is not allowed"
+    },
+    {
+      "name": "content request rejects an unknown artifact key",
+      "hook": "buildContentRequest",
+      "args": [
+        {
+          "artifactKey": "image",
+          "data": {
+            "url": "https://bucket.myqcloud.com/images/one.png"
+          },
+          "clientRequest": {
+            "method": "GET",
+            "headers": {}
+          }
+        }
+      ],
+      "expectedError": "artifact_not_found"
+    },
+    {
+      "name": "video submit still validates prompt before upstream calls",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "action": "text_to_video",
+          "model": "minimax-video-h3",
+          "baseUrl": "http://127.0.0.1:7863",
+          "requestBody": {
+            "model": "minimax-video-h3",
+            "prompt": "   "
+          }
+        }
+      ],
+      "expectedError": "prompt is required"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+# Isolated Panel / New API E2E Harness
+
+本目录是 `video_wb2api_panel_newapi` 的可复现隔离测试源码，不是客户端发布内容。客户端 ZIP 只包含 `README.md`、`CHANGELOG.md`、`package.json`、`plugin.js`、`tests/plugin.test.js`、`evals/plugin_fixture.json`；本目录不进入该 ZIP。
+
+## 文件职责
+
+| 文件 | 作用 |
+| --- | --- |
+| `e2e_env.py` | 运行 ID、容器/网络/工作目录隔离，构建 mock COS/上游和真实 Panel，启动隔离 New API，按 run ID 停止资源 |
+| `panel_config.py` | 生成合成 Panel 配置和 CN/global 假账号；不读真实配置 |
+| `mock_upstream.py` | miora capabilities/uploads/tasks/batch-get 与 legacy `/v2/images`、`/v2/videos`，并记录请求和提交计数 |
+| `mock_cos.py` | 自签 HTTPS COS，提供合成 PNG/JPEG/WebP/MP4、Range 206 和凭据头日志 |
+| `newapi_e2e.py` | 初始化隔离 New API、安装插件、创建 type 61 渠道、执行全模型与边界矩阵 |
+| `skill_panel_driver.py` | 只替换测试 opener 的私网许可，生产连接/重定向/校验/原子保存逻辑不改 |
+| `skill_image_scenarios.py` | 真实 Image CLI 场景，检查输出签名、请求形状和失败零提交 |
+| `skill_video_scenarios.py` | 真实 Video CLI 场景，检查 MP4、frames/references、预检和提交计数 |
+| `rebuild_client_zips.py` | 按白名单重建三份客户端 ZIP，做 CRC、源一致性、嵌套归档和凭据扫描 |
+
+## 运行
+
+从仓库根目录执行；需要 Docker、OpenSSL 和本地 `wb-gonode:1.26`、`python:3.10-slim-bookworm` 镜像。上游源码固定在 `F:\Claude\_upstream_refs\wb2api-panel-latest`，编译产物位于 `F:\Claude\_upstream_refs\bin\wb2api`。
+
+```bash
+export PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8
+export WBMI_E2E_RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
+python video_wb2api_panel_newapi/tests/docker/e2e_env.py start
+
+# 返回的 panel_container 是内部主机名；panel_internal_url 可直接给 Skill 容器使用。
+# newapi_db 是这次运行专属的 SQLite 路径。
+
+# 启动 New API 并安装插件/渠道后跑全模型矩阵：
+python video_wb2api_panel_newapi/tests/docker/newapi_e2e.py
+```
+
+Skill 场景在独立 Docker 容器中运行，挂载生产脚本副本、临时 fake `config.json`、CA 证书和输出目录，并传入本次 `panel_container`/`panel_internal_url`，不要写死 `wbmi-panel`。
+
+```bash
+# 停止只删除本次 run 的容器和网络：
+python video_wb2api_panel_newapi/tests/docker/e2e_env.py stop
+```
+
+真实 WorkBuddy 凭据、真实账号、真实推理和付费调用不参与本测试。运行输出、临时配置、证书、媒体与 SQLite 必须留在仓库外的 run 工作目录或忽略的 `.omc/artifacts/`，不得进入 Git、公开状态文档或客户端 ZIP。你的生产 `new-api-slave` 不属于本测试资源，不能被启动、重启或删除。

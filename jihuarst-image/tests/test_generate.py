@@ -1369,5 +1369,483 @@ class GenerateTests(unittest.TestCase):
             self.module.load_api_key()
 
 
+class PanelGatewayTests(GenerateTests):
+    """Offline contract tests for WorkBuddy Panel / miora image support."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.panel_url = "http://127.0.0.1:7863"
+
+    @contextmanager
+    def panel_api(self, statuses, **kwargs):
+        server = MemoryHTTPServer(("127.0.0.1", 7863), Handler)
+        try:
+            server.statuses = statuses
+            server.requests = []
+            server.remote_image = kwargs.get("remote_image", False)
+            server.image_count = kwargs.get("image_count", 1)
+            server.redirect_target = kwargs.get("redirect_target")
+            server.generation_redirect_target = None
+            server.generation_get_requests = []
+            server.response_body = kwargs.get("response_body")
+            server.payloads = kwargs.get("payloads")
+            server.truncate_error_body = kwargs.get("truncate_error_body", False)
+            server.download_status = kwargs.get("download_status", 200)
+            server.download_count = 0
+            server.download_requests = 0
+            server.download_body = kwargs.get("download_body", IMAGE_BYTES)
+            server.download_authorization = None
+            yield server, self.panel_url
+        finally:
+            server.server_close()
+
+    def test_gateway_auto_detection(self) -> None:
+        cases = [
+            ("http://127.0.0.1:7863", "panel"),
+            ("http://localhost:7863/api", "panel"),
+            ("https://panel.example.com:8443", "panel"),
+            ("https://WB2API.example.com", "panel"),
+            ("https://my-panel-host.example", "panel"),
+            ("http://127.0.0.1:3000", "jihuarst"),
+            ("https://api.jihuarst.top", "jihuarst"),
+            ("https://example.com:7864", "jihuarst"),
+            ("https://panel.example.com:7863", "panel"),
+        ]
+        for url, expected in cases:
+            with self.subTest(url=url):
+                self.assertEqual(expected, self.module.resolve_gateway(url))
+
+    def test_gateway_explicit_override_and_invalid_values(self) -> None:
+        self.assertEqual("jihuarst", self.module.resolve_gateway(
+            "http://127.0.0.1:7863", "jihuarst"))
+        self.assertEqual("panel", self.module.resolve_gateway(
+            "https://api.jihuarst.top", "panel"))
+        self.assertEqual("panel", self.module.resolve_gateway(
+            "http://127.0.0.1:9999", "panel"))
+        for bad in ("", "AUTO", "other", None):
+            with self.subTest(gateway=bad), self.assertRaises(ValueError):
+                self.module.resolve_gateway("http://127.0.0.1:7863", bad)
+        with self.assertRaisesRegex(ValueError, "Base URL"):
+            self.module.resolve_gateway("http://127.0.0.1:not-a-port")
+
+    def test_legacy_model_detection(self) -> None:
+        legacy = [
+            "hunyuan-image-alpha", "hunyuan-image-alpha-edit",
+            "cn:hunyuan-image-alpha", "cn:hunyuan-image-alpha-edit",
+            "global:hy-image-3.5",
+        ]
+        miora = [
+            "hy-image-3.5", "cn:hy-image-3.5", "hy-image-3.5-official",
+            "nano-banana-3", "midjourney-v8.2", "gpt-image-2.6-sunburst-f",
+            "miora:hunyuan-image-alpha", "miora:global:hy-image-3.5",
+        ]
+        for model in legacy:
+            with self.subTest(model=model):
+                self.assertTrue(self.module.is_known_legacy_image_model(model))
+        for model in miora:
+            with self.subTest(model=model):
+                self.assertFalse(self.module.is_known_legacy_image_model(model))
+
+    def test_panel_default_generation_chain(self) -> None:
+        with self.panel_api([500]) as (server, url):
+            with self.assertRaises(RuntimeError):
+                self.module.generate_image("cat", self.output, "test-key", [url], timeout=2)
+        self.assertEqual(self.module.PANEL_MODELS,
+                         [r["payload"]["model"] for r in server.requests])
+        self.assertNotIn("global:hy-image-3.5",
+                         [r["payload"]["model"] for r in server.requests])
+        self.assertTrue(all(r["path"] == "/v1/images/generations" for r in server.requests))
+        self.assertTrue(all(r["payload"]["n"] == 1 for r in server.requests))
+
+    def test_panel_default_edit_chain(self) -> None:
+        with self.panel_api([500]) as (server, url):
+            with self.assertRaises(RuntimeError):
+                self.module.generate_image("paint", self.output, "test-key", [url],
+                                           timeout=2, references=[self.ref])
+        self.assertEqual(self.module.PANEL_EDIT_MODELS,
+                         [r["payload"]["model"] for r in server.requests])
+        self.assertTrue(all(r["path"] == "/v1/images/edits" for r in server.requests))
+
+    def test_panel_mask_defaults_to_legacy_mask_model_only(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            result = self.module.generate_image("repaint", self.output, "test-key", [url],
+                                                timeout=2, references=[self.ref], mask=self.mask)
+        self.assertEqual(1, len(server.requests))
+        self.assertEqual("hunyuan-image-alpha-edit", server.requests[0]["payload"]["model"])
+        self.assertEqual("hunyuan-image-alpha-edit", result.model)
+
+    def test_panel_count_must_be_one(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            for count in (2, 10):
+                with self.subTest(count=count), self.assertRaisesRegex(ValueError, "n=1"):
+                    self.module.generate_image("cat", self.output, "test-key", [url],
+                                               timeout=2, count=count)
+        self.assertEqual([], server.requests)
+
+    def test_panel_rejects_jihuarst_only_fields(self) -> None:
+        cases = [
+            {"new_fields": {"complexity": "low"}},
+            {"new_fields": {"svg": True}},
+            {"new_fields": {"frame_count": 2}},
+            {"new_fields": {"frame_duration_ms": 100}},
+            {"new_fields": {"markup": {"layer": 1}}},
+            {"markup": self.mask, "references": [self.ref]},
+            {"input_fidelity": "high", "references": [self.ref]},
+        ]
+        for options in cases:
+            with self.subTest(options=options), self.panel_api([200]) as (server, url):
+                with self.assertRaisesRegex(ValueError, "Jihuarst"):
+                    self.module.generate_image("cat", self.output, "test-key", [url],
+                                               ["gpt-image-2.6-exact"], 2, **options)
+                self.assertEqual([], server.requests)
+
+    def test_panel_rejects_non_raster_output_format(self) -> None:
+        for output_format in ("svg", "gif"):
+            with self.subTest(output_format=output_format), self.panel_api([200]) as (server, url):
+                with self.assertRaisesRegex(ValueError, "output_format"):
+                    self.module.generate_image("cat", self.output, "test-key", [url],
+                                               timeout=2,
+                                               new_fields={"output_format": output_format})
+                self.assertEqual([], server.requests)
+
+    def test_panel_miora_size_and_resolution_are_mutually_exclusive(self) -> None:
+        cases = [
+            {"size": "1536x1024", "resolution": "2K"},
+            {"size": "1536x1024", "aspect_ratio": "16:9"},
+        ]
+        for options in cases:
+            with self.subTest(options=options), self.panel_api([200]) as (server, url):
+                with self.assertRaisesRegex(ValueError, "互斥"):
+                    self.module.generate_image("cat", self.output, "test-key", [url],
+                                               timeout=2, **options)
+                self.assertEqual([], server.requests)
+
+    def test_panel_auto_size_with_aspect_ratio_is_allowed(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("cat", self.output, "test-key", [url],
+                                       ["nano-banana-3"], 2, size="auto",
+                                       aspect_ratio="16:9", resolution="2K")
+        payload = server.requests[0]["payload"]
+        self.assertNotIn("size", payload)
+        self.assertEqual("16:9", payload["aspect_ratio"])
+        self.assertEqual("2K", payload["resolution"])
+
+    def test_panel_legacy_only_chain_allows_size_with_resolution(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("cat", self.output, "test-key", [url],
+                                       ["hunyuan-image-alpha"], 2, size="1536x1024",
+                                       resolution="2K", aspect_ratio="16:9",
+                                       background="transparent", watermark=False,
+                                       footnote="0")
+        payload = server.requests[0]["payload"]
+        self.assertEqual("1536x1024", payload["size"])
+        for field in ("resolution", "aspect_ratio", "background", "watermark", "footnote"):
+            self.assertNotIn(field, payload)
+
+    def test_panel_mask_rejected_for_miora_models(self) -> None:
+        for model in ("hy-image-3.5-official", "miora:hunyuan-image-alpha-edit",
+                      "global:hy-image-3.5"):
+            with self.subTest(model=model), self.panel_api([200]) as (server, url):
+                with self.assertRaisesRegex(ValueError, "mask"):
+                    self.module.generate_image("repaint", self.output, "test-key", [url],
+                                               [model], 2, references=[self.ref], mask=self.mask)
+                self.assertEqual([], server.requests)
+
+    def test_panel_mask_allowed_for_cn_legacy_model(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("repaint", self.output, "test-key", [url],
+                                       ["cn:hunyuan-image-alpha-edit"], 2,
+                                       references=[self.ref], mask=self.mask)
+        payload = server.requests[0]["payload"]
+        self.assertEqual("cn:hunyuan-image-alpha-edit", payload["model"])
+        self.assertTrue(payload["mask"].startswith("data:image/png;base64,"))
+
+    def test_panel_edits_use_json_image_array(self) -> None:
+        second = Path(self.tempdir.name) / "second.png"
+        second.write_bytes(PNG_1PX)
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("combine", self.output, "test-key", [url],
+                                       ["nano-banana-3"], 2, references=[self.ref, second])
+        request = server.requests[0]
+        self.assertEqual("/v1/images/edits", request["path"])
+        self.assertTrue(request["content_type"].startswith("application/json"))
+        self.assertEqual([], request["files"])
+        images = request["payload"]["image"]
+        self.assertIsInstance(images, list)
+        self.assertEqual(2, len(images))
+        expected = "data:image/png;base64," + base64.b64encode(PNG_1PX).decode()
+        self.assertEqual([expected, expected], images)
+        self.assertEqual(1, request["payload"]["n"])
+
+    def test_panel_single_reference_is_one_element_array(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("paint", self.output, "test-key", [url],
+                                       ["hunyuan-image-alpha-edit"], 2, references=[self.ref])
+        images = server.requests[0]["payload"]["image"]
+        self.assertIsInstance(images, list)
+        self.assertEqual(1, len(images))
+        self.assertTrue(images[0].startswith("data:image/png;base64,"))
+
+    def test_panel_miora_fields_use_native_types(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("cat", self.output, "test-key", [url],
+                                       ["hy-image-3.5-official"], 2,
+                                       resolution="2K", aspect_ratio="16:9",
+                                       background="transparent", watermark=False,
+                                       footnote="0", quality="high",
+                                       new_fields={"output_format": "webp"},
+                                       response_format="b64_json")
+        payload = server.requests[0]["payload"]
+        self.assertEqual(1, payload["n"])
+        self.assertIsInstance(payload["n"], int)
+        self.assertIs(payload["watermark"], False)
+        self.assertEqual("2K", payload["resolution"])
+        self.assertEqual("16:9", payload["aspect_ratio"])
+        self.assertEqual("transparent", payload["background"])
+        self.assertEqual("0", payload["footnote"])
+        self.assertEqual("webp", payload["output_format"])
+        self.assertEqual("b64_json", payload["response_format"])
+
+    def test_panel_model_names_are_sent_verbatim(self) -> None:
+        for model in ("cn:hunyuan-image-alpha", "global:hy-image-3.5",
+                      "miora:global:hy-image-3.5", "hy-image-3.5"):
+            with self.subTest(model=model), self.panel_api([200]) as (server, url):
+                self.module.generate_image("cat", self.output, "test-key", [url],
+                                           [model], 2)
+                self.assertEqual(model, server.requests[0]["payload"]["model"])
+
+    def test_panel_miora_reference_magic_bytes_are_validated(self) -> None:
+        gif = Path(self.tempdir.name) / "ref.gif"
+        gif.write_bytes(b"GIF89a" + b"fake")
+        with self.panel_api([200]) as (server, url):
+            with self.assertRaisesRegex(ValueError, "PNG/JPEG/WebP"):
+                self.module.generate_image("paint", self.output, "test-key", [url],
+                                           ["nano-banana-3"], 2, references=[gif])
+            self.assertEqual([], server.requests)
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("paint", self.output, "test-key", [url],
+                                       ["hunyuan-image-alpha-edit"], 2, references=[gif])
+            self.assertEqual(1, len(server.requests))
+
+    def test_panel_reference_size_cap(self) -> None:
+        big = Path(self.tempdir.name) / "big.png"
+        big.write_bytes(PNG_1PX)
+        original = self.module.MAX_PANEL_REFERENCE_BYTES
+        self.module.MAX_PANEL_REFERENCE_BYTES = 4
+        self.addCleanup(setattr, self.module, "MAX_PANEL_REFERENCE_BYTES", original)
+        with self.panel_api([200]) as (server, url):
+            with self.assertRaisesRegex(ValueError, "30 MiB"):
+                self.module.generate_image("paint", self.output, "test-key", [url],
+                                           timeout=2, references=[big])
+            self.assertEqual([], server.requests)
+
+    def test_panel_json_body_size_estimate_cap(self) -> None:
+        original = self.module.MAX_PANEL_BODY_BYTES
+        self.module.MAX_PANEL_BODY_BYTES = 8
+        self.addCleanup(setattr, self.module, "MAX_PANEL_BODY_BYTES", original)
+        with self.panel_api([200]) as (server, url):
+            with self.assertRaisesRegex(ValueError, "60 MiB"):
+                self.module.generate_image("paint", self.output, "test-key", [url],
+                                           timeout=2, references=[self.ref])
+            self.assertEqual([], server.requests)
+
+    def test_panel_b64_response_and_mixed_url_fallback(self) -> None:
+        encoded = base64.b64encode(IMAGE_BYTES).decode()
+        with self.panel_api([200], payloads=[{
+            "data": [{"b64_json": encoded}], "size": "2048x2048",
+            "usage": {"credit": 0},
+        }]) as (server, url):
+            result = self.module.generate_image("cat", self.output, "test-key", [url],
+                                                ["nano-banana-3"], 2, response_format="b64_json")
+        self.assertEqual(IMAGE_BYTES, self.output.read_bytes())
+        self.assertIsNone(result.revised_prompt)
+        self.assertEqual("b64_json", server.requests[0]["payload"]["response_format"])
+        with self.panel_api([200], payloads=[{
+            "data": [{"url": f"{self.panel_url}/image.png"}],
+        }]) as (server, url):
+            self.module.generate_image("cat", self.output, "test-key", [url],
+                                       ["nano-banana-3"], 2, response_format="b64_json")
+        self.assertEqual(IMAGE_BYTES, self.output.read_bytes())
+
+    def test_panel_revised_prompt_edge_cases(self) -> None:
+        encoded = base64.b64encode(IMAGE_BYTES).decode()
+        cases = [
+            ({"data": [{"b64_json": encoded}]}, None),
+            ({"data": [{"b64_json": encoded, "revised_prompt": None}]}, None),
+            ({"data": [{"b64_json": encoded, "revised_prompt": 42}]}, None),
+            ({"data": [{"b64_json": encoded, "revised_prompt": "ok"}]}, "ok"),
+        ]
+        for payload, expected in cases:
+            with self.subTest(expected=expected), self.panel_api([200], payloads=[payload]) as (server, url):
+                result = self.module.generate_image("cat", self.output, "test-key", [url],
+                                                    ["nano-banana-3"], 2)
+                self.assertEqual(expected, result.revised_prompt)
+
+    def test_panel_http_error_json_detail_is_redacted(self) -> None:
+        with self.panel_api([400], payloads=[{
+            "error": {"message": "size and aspect_ratio conflict; key=sk-panel-secret",
+                      "code": "invalid_request"},
+        }]) as (server, url):
+            with self.assertRaises(RuntimeError) as raised:
+                self.module.generate_image("cat", self.output, "test-key", [url],
+                                           ["nano-banana-3"], 2)
+        message = str(raised.exception)
+        self.assertIn("size and aspect_ratio conflict", message)
+        self.assertIn("code=invalid_request", message)
+        self.assertNotIn("sk-panel-secret", message)
+        self.assertNotIn('{"error"', message)
+
+    def test_http_error_detail_strips_signed_artifact_urls(self) -> None:
+        signed_url = "https://bucket.cos.ap-guangzhou.myqcloud.com/img/out.png?q-signature=SECRETVALUE&q-sign-time=1"
+        body = json.dumps({"error": {"message": f"failed to fetch {signed_url}; api_key=sk-leak",
+                                     "code": "upstream_error"}}).encode()
+        detail = self.module._http_error_detail(body, "test-key")
+        self.assertNotIn(signed_url, detail)
+        self.assertNotIn("q-signature", detail)
+        self.assertNotIn("sk-leak", detail)
+        self.assertIn("[URL]", detail)
+        self.assertIn("code=upstream_error", detail)
+
+    def test_panel_timeout_default_resolution(self) -> None:
+        original_loader = self.module.load_api_key
+        self.module.load_api_key = lambda: "test-key"
+        self.addCleanup(setattr, self.module, "load_api_key", original_loader)
+        real_open = self.module._GENERATION_OPENER.open
+        seen_timeouts = []
+
+        def recording_open(request, timeout=None):
+            seen_timeouts.append(timeout)
+            return real_open(request, timeout=timeout)
+
+        with mock.patch.object(self.module._GENERATION_OPENER, "open",
+                               side_effect=recording_open):
+            with self.panel_api([200]) as (server, url):
+                status = self.module.main([
+                    "cat", "--base-url", url, "--model", "nano-banana-3",
+                    "-o", str(self.output),
+                ])
+                self.assertEqual(0, status)
+            with fake_api([200]) as (server, url):
+                status = self.module.main([
+                    "cat", "--base-url", url, "--model", "hunyuan-image-alpha",
+                    "-o", str(self.output),
+                ])
+                self.assertEqual(0, status)
+            with self.panel_api([200]) as (server, url):
+                status = self.module.main([
+                    "cat", "--base-url", url, "--model", "nano-banana-3",
+                    "--timeout", "3", "-o", str(self.output),
+                ])
+                self.assertEqual(0, status)
+        self.assertEqual([240.0, 180.0, 3.0], seen_timeouts)
+
+    def test_panel_response_format_validation(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            with self.assertRaisesRegex(ValueError, "response_format"):
+                self.module.generate_image("cat", self.output, "test-key", [url],
+                                           timeout=2, response_format="binary")
+            self.assertEqual([], server.requests)
+
+    def test_cli_panel_flag_validation(self) -> None:
+        original_loader = self.module.load_api_key
+        self.module.load_api_key = lambda: "test-key"
+        self.addCleanup(setattr, self.module, "load_api_key", original_loader)
+        cases = [
+            (["--gateway", "panel", "-n", "2"], "n=1"),
+            (["--gateway", "panel", "--complexity", "low"], "Jihuarst"),
+            (["--gateway", "panel", "--output-format", "svg"], "output_format"),
+        ]
+        for extra, message in cases:
+            with self.subTest(extra=extra), self.panel_api([200]) as (server, url), \
+                    contextlib.redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaisesRegex(SystemExit, "2"):
+                    self.module.main(["cat", "--base-url", url, *extra])
+                self.assertIn(message, stderr.getvalue())
+                self.assertEqual([], server.requests)
+
+    def test_cli_panel_new_flags_forwarded(self) -> None:
+        original_loader = self.module.load_api_key
+        self.module.load_api_key = lambda: "test-key"
+        self.addCleanup(setattr, self.module, "load_api_key", original_loader)
+        with self.panel_api([200]) as (server, url):
+            status = self.module.main([
+                "cat", "--base-url", url, "--model", "nano-banana-3",
+                "--resolution", "2K", "--aspect-ratio", "16:9",
+                "--background", "transparent", "--no-watermark", "--footnote", "0",
+                "--response-format", "url", "--timeout", "2", "-o", str(self.output),
+            ])
+            self.assertEqual(0, status)
+        payload = server.requests[0]["payload"]
+        self.assertEqual("2K", payload["resolution"])
+        self.assertEqual("16:9", payload["aspect_ratio"])
+        self.assertEqual("transparent", payload["background"])
+        self.assertIs(payload["watermark"], False)
+        self.assertEqual("0", payload["footnote"])
+
+    def test_generation_opener_disables_environment_proxies(self) -> None:
+        with mock.patch.object(
+            self.module.urllib.request, "getproxies",
+            return_value={"http": "http://127.0.0.1:9"},
+        ):
+            module = load_module()
+        self.assertFalse(any(
+            isinstance(handler, self.module.urllib.request.ProxyHandler)
+            and handler.proxies
+            for handler in module._GENERATION_OPENER.handlers
+        ))
+
+    def test_panel_atomic_rollback_still_enforced(self) -> None:
+        self.output.write_bytes(b"original")
+        real_replace = self.module.os.replace
+
+        def fail_target_replace(source, target):
+            if Path(target) == self.output:
+                raise PermissionError("target locked")
+            return real_replace(source, target)
+
+        with self.panel_api([200, 200]) as (server, url):
+            with mock.patch.object(self.module.os, "replace", side_effect=fail_target_replace):
+                with self.assertRaises(RuntimeError):
+                    self.module.generate_image("cat", self.output, "test-key", [url],
+                                               ["first", "second"], 2)
+        backups = list(Path(self.tempdir.name).glob("*.backup-*"))
+        self.assertEqual(1, len(backups))
+        self.assertEqual(b"original", backups[0].read_bytes())
+        self.assertEqual(2, len(server.requests))
+
+    def test_panel_strict_count_match_still_enforced(self) -> None:
+        encoded = base64.b64encode(IMAGE_BYTES).decode()
+        with self.panel_api([200, 200], payloads=[
+            {"data": [{"b64_json": encoded}, {"b64_json": encoded}]},
+            {"data": [{"b64_json": encoded}]},
+        ]) as (server, url):
+            result = self.module.generate_image("cat", self.output, "test-key", [url],
+                                                ["first", "second"], 2)
+        self.assertEqual("second", result.model)
+        self.assertEqual(2, len(server.requests))
+
+    def test_mixed_url_list_uses_per_url_gateway_rules(self) -> None:
+        with self.panel_api([500]) as (panel_server, panel_url), \
+                fake_api([200]) as (jihuarst_server, jihuarst_url):
+            result = self.module.generate_image("cat", self.output, "test-key",
+                                                [panel_url, jihuarst_url], timeout=2)
+        self.assertEqual(self.module.PANEL_MODELS,
+                         [r["payload"]["model"] for r in panel_server.requests])
+        self.assertEqual(GPT26_MODELS[0], jihuarst_server.requests[0]["payload"]["model"])
+        self.assertEqual(jihuarst_url, result.base_url)
+
+    def test_footnote_validation(self) -> None:
+        for bad in ("x" * 33, "bad\x00note", "line\nbreak"):
+            with self.subTest(footnote=bad), self.panel_api([200]) as (server, url):
+                with self.assertRaises(ValueError):
+                    self.module.generate_image("cat", self.output, "test-key", [url],
+                                               ["nano-banana-3"], 2, footnote=bad)
+                self.assertEqual([], server.requests)
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("cat", self.output, "test-key", [url],
+                                       ["nano-banana-3"], 2, footnote="正常脚注")
+            self.assertEqual("正常脚注", server.requests[0]["payload"]["footnote"])
+
+
 if __name__ == "__main__":
     unittest.main()

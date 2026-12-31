@@ -37,6 +37,7 @@ unified-web-mcp/unified-web-mcp-package/*
 .omc/
 .remember/
 **/.remember/
+.superpowers/
 .idea/
 **/.idea/
 .claude/
