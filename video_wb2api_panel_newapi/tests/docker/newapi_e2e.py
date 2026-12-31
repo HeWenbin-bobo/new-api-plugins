@@ -20,7 +20,7 @@ import zlib
 from pathlib import Path
 
 BASE = os.environ.get("WBMI_NEWAPI_URL", "http://127.0.0.1:13001")
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 PLUGIN_PATH = ROOT / "video_wb2api_panel_newapi" / "plugin.js"
 ROOT_PASSWORD = "wbmi-local-test-root-pass-9f3c"
 PANEL_KEY = "wbmi-local-test-panel-key-3d9b6a72"
@@ -316,7 +316,7 @@ def main() -> int:
     else:
         # Reuse the existing client token from the isolated SQLite DB directly
         # (read-only access; this is our own isolated instance).
-        db = os.environ.get("WBMI_NEWAPI_DB", r"F:\Claude\_upstream_refs\e2e-newapi\data\one-api.db")
+        db = os.environ["WBMI_NEWAPI_DB"]
         con = sqlite3.connect(db)
         api_key = con.execute("SELECT key FROM tokens WHERE name = 'wbmi-e2e-client' LIMIT 1").fetchone()[0]
         con.close()

@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -105,9 +104,9 @@ def run_container(name: str, *args: str) -> None:
 
 
 def start(reset: bool = True) -> dict:
-    work = WORKSPACE / "e2e-smoke"
-    if reset and work.exists():
-        shutil.rmtree(work)
+    work = WORKSPACE / f"e2e-smoke-{RUN_ID}"
+    if work.exists() and not reset:
+        raise RuntimeError(f"run workdir already exists; choose another WBMI_E2E_RUN_ID or stop that run first: {work}")
     (work / "panel").mkdir(parents=True, exist_ok=True)
     sh(sys.executable, str(HERE / "panel_config.py"), str(work / "panel"), "http://mockup:8080")
     panel_cfg = json.loads((work / "panel" / "config.json").read_text(encoding="utf-8"))
@@ -162,12 +161,17 @@ def start(reset: bool = True) -> dict:
     time.sleep(1)
     return {
         "panel_base_url": PANEL_BASE_URL,
+        "panel_container": container_name("panel"),
+        "panel_internal_url": f"http://{container_name('panel')}:7863",
+        "network": NETWORK,
+        "run_id": RUN_ID,
         "panel_api_key": PANEL_API_KEY,
         "cos_base_url": COS_BASE_URL,
         "mockup_url": f"http://127.0.0.1:{MOCKUP_PORT}",
         "mockcos_url": f"https://127.0.0.1:{MOCKCOS_PORT}",
         "ca_cert": str(work / "certs" / "ca.crt"),
         "workdir": str(work),
+        "newapi_db": str(WORKSPACE / f"e2e-newapi-{RUN_ID}" / "data" / "one-api.db"),
     }
 
 
@@ -197,7 +201,7 @@ def main() -> int:
 
 def start_newapi(ca_cert: str, port: int = 13001) -> dict:
     """Start an isolated New API rc.53 container with its own SQLite and trust store."""
-    work = WORKSPACE / "e2e-newapi" / "data"
+    work = WORKSPACE / f"e2e-newapi-{RUN_ID}" / "data"
     work.mkdir(parents=True, exist_ok=True)
     run_container(container_name("newapi"),
                   "-p", f"127.0.0.1:{port}:3000",

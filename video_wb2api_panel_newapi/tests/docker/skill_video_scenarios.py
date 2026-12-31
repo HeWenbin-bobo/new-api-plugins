@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import struct
 import sys
 import urllib.request
@@ -13,7 +14,8 @@ sys.path.insert(0, "/app")
 import skill_panel_driver as driver  # noqa: E402
 
 OUT = Path("/out")
-PANEL = "http://wbmi-panel:7863"
+PANEL_CONTAINER = os.environ.get("WBMI_PANEL_CONTAINER", "wbmi-panel")
+PANEL = os.environ.get("WBMI_PANEL_INTERNAL_URL", f"http://{PANEL_CONTAINER}:7863")
 MOCK_LOG_URL = "http://mockup:8080/__test/log"
 
 
@@ -113,7 +115,7 @@ def main() -> int:
             assert entries and entries[-1]["request"]["model"] == "kling-video-v3", f"{name}: wrong model"
         elif name == "pixverse-free":
             t = latest_task("video.generate", "pixverse-video-v7-f")
-            assert t and t.get("billing", {}).get("actual_credit") == "0", \
+            assert t and float(t.get("billing", {}).get("actual_credit", "nan")) == 0.0, \
                 f"{name}: expected actual_credit 0 for promo free model, got {t and t.get('billing')}"
         elif name == "audio-off":
             t = latest_task("video.generate", "minimax-h3")

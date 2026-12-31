@@ -19,7 +19,8 @@ sys.path.insert(0, "/app")
 import skill_panel_driver as driver  # noqa: E402
 
 OUT = Path("/out")
-PANEL = "http://wbmi-panel:7863"
+PANEL_CONTAINER = os.environ.get("WBMI_PANEL_CONTAINER", "wbmi-panel")
+PANEL = os.environ.get("WBMI_PANEL_INTERNAL_URL", f"http://{PANEL_CONTAINER}:7863")
 MOCK_LOG_URL = "http://mockup:8080/__test/log"
 
 
@@ -104,8 +105,7 @@ def main() -> int:
         elif name == "miora-nano-2k":
             t = latest_task("image.generate", "nano-banana-3")
             p = t["params"] if t else {}
-            assert p.get("resolution") == "2K", f"{name}: resolution not forwarded: {p}"
-            assert p.get("aspect_ratio") == "16:9", f"{name}: aspect_ratio not forwarded: {p}"
+            assert p.get("size") == "2048x1152", f"{name}: planned size not forwarded: {p}"
             assert p.get("footnote") == "0", f"{name}: watermark disable footnote not forwarded: {p}"
         elif name == "miora-multi-edit":
             t = latest_task("image.generate", "hy-image-3.5-official")

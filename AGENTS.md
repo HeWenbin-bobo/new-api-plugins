@@ -69,6 +69,10 @@ This public repository distributes ten independent tools. This file holds the du
 - 成品下载使用 `credentialless: true`（仅 GET/HEAD，描述符不含 `headers`/`body`），不把 Panel key 或客户端凭据头发给 COS；`contentUrl()` 仍做严格 HTTPS + COS 主机后缀白名单校验（`myqcloud.com` / `cos.tj-global.qq.com`，含其子域，拒绝形似域名），合法 1–65535 端口允许（私有网关/隔离 fixture 可用非 443 端口），拒绝 HTTP、userinfo 和双斜杠路径。`meta.allowedHosts` 只接受精确 `host` / `host:port`，不支持通配符，不能用它代替代码级 COS 后缀校验。动态 COS 桶域名（如 miora 的 `cos.ap-hongkong.myqcloud.com`、`cos.tj-global.qq.com`）由 `contentUrl()` 后缀规则覆盖，不向 COS 转发 Panel key。
 - Panel 的用量事实：视频完成读取 `seconds`（字符串数字）、`size`（如 `768P`）、`usage.output_video_duration`、`usage.credit`（可含真实 `0`）；图像完成按实际 `data.length` 结算 `image_count` 并保留 `usage.credit`。图像用 `usageProfiles` 声明 `image_count` / `credit`，不要与视频字段混用。计费表达式用 `u("seconds")` / `u("resolution")` / `u("credit")` / `u("image_count")`，不要用裸 `image_count` 读取任务图片数。提交前预留不得依赖调用方声称的用量或文件名/MIME；缺省 `seconds` 用保守默认，不把零秒预留当作授权。
 
+- **Panel 与 Skill 的网络边界**：显式传入私网/回环 `--base-url` 才允许该指定源的私网访问，而且只允许同源重定向；跨源重定向必须拒绝，跨源 COS 下载仍走公网 IP 校验和凭据隔离。默认 URL 回退链与跨源下载不得继承私网权限。不要把“允许访问本机 Panel”扩大为“允许访问任意内网地址”。
+- **Panel 的本地素材预算**：视频请求在 base64 编码前按本地文件总大小做预检，JSON 请求体按 Panel 4 MiB 上限留安全余量；图像 multipart 文件数、单文件上限、聚合原始字节预算及展开后的请求体都要校验，不能只在每个文件上单独限制。预检失败必须在任何付费/提交动作之前失败，且不得触发 URL/模型回退提交。
+- **Panel 的 miora 参数和文档一致性**：`size` 与 `resolution`/`aspect_ratio` 互斥，`seconds` 必须是十进制正整数，缺省 action 的视频预留仍为保守 `seconds=5`，不能误判为 `image_count`；错误摘要中的签名 URL 与 token 一并脱敏。文档中的模型 ID 必须与 manifest 完全一致，不能用裸 `minimax-h3` 作为 New API 市场/渠道模型名。
+
 ### Local OCR (plugin and Skill)
 
 The plugin lives in `local-ocr-task-plugin/`, the Skill in `local-document-ocr/`.
@@ -141,6 +145,7 @@ After every upgrade to a distributable project, regenerate its client ZIP withou
 - Commit, tag, push, or rewrite history only when the user explicitly requests it. Force-pushing, rebasing published work, and hard resets require specific authorization.
 - Before amending, verify the commit has not been pushed. Correct an already-published commit with a new commit, preserving remote history; do not amend it and force-push.
 - Use Conventional Commit subjects (`feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`) describing the user-visible change.
+- **Every commit must have a detailed body, not only a subject.** State concretely what changed, why the change was needed, the commands and actual counts used to verify it, and any remaining limitations or unverified scope. Include relevant file areas and version/hash changes. Keep the body concise but specific; do not use vague placeholders such as "updates and fixes" or claim tests that were not run.
 - For nontrivial commits, include the reason, behavior changes, verification, and relevant limitations in a concise body. Keep commits focused and separate source changes from regenerated artifacts.
 - Before committing, inspect `git status`, the complete staged file list, `git diff --cached --check`, and the staged sensitive-data audit. Ignore rules alone are insufficient; ignored files can be force-added.
 - This repository is public. Before pushing, verify the remote and branch, confirm authorization for third-party content, and treat every current and historical object as publicly distributable.
@@ -199,6 +204,7 @@ Run each command from its owning project directory:
 
 - Keep automated tests offline with temporary fake configurations and mock services; never require real credentials or paid API calls.
 - Invoke discovery from the owning project directory with its documented relative path. On Windows, prefix Python tests with `PYTHONIOENCODING=utf-8`; mojibake alone is not a failure, but import or discovery errors invalidate the run.
+- **Panel isolated E2E entry points:** use `python video_wb2api_panel_newapi/tests/docker/e2e_env.py start`, then `python video_wb2api_panel_newapi/tests/docker/newapi_e2e.py`; read that directory's `README.md` for Skill scenario containers, run-specific `panel_internal_url` and `newapi_db`, and stop with `e2e_env.py stop` using the same `WBMI_E2E_RUN_ID`. The New API matrix must not run before its isolated instance and the run-scoped Panel are up. If the isolated root quota is insufficient, stop that isolated container, edit only its run-scoped SQLite, then restart it; never use `PUT /api/user/` as evidence of quota persistence.
 - Read the final summary and exit code. Expected failures printed by mock scenarios are not suite failures; never infer success from selected log lines. A background exit notification alone does not establish the test count or skipped/todo counts.
 - Stop command chains on failed directory changes or tests using `set -e` or `&&` throughout. A later success must not mask an earlier failure.
 - Run relevant offline tests for changed projects. For documentation-only changes, at minimum validate JSON, plugin source hashes, local links, and absence of ignored or sensitive staged files.
@@ -214,6 +220,9 @@ Run each command from its owning project directory:
 ### Isolated New API test bed
 
 - Verify plugin installation, moejs compilation, channel setup, and task routes against an isolated same-image New API instance (own port, own local SQLite) with host mock upstreams. Never point tests at a shared deployment, shared database, user account, token, or real inference service.
+- **Run-scoped resources are mandatory for Docker harnesses.** Generate a unique run ID for container names, network aliases, work directories, and the New API SQLite path. Never `rm -f` a pre-existing container or delete a previous run's workdir implicitly; a name collision must fail closed. Tear down only the exact resources created by that run, and record the run ID. Do not delete `new-api-slave` or unrelated containers.
+- Keep mock upstream scripts, configuration generators and scenario runners together under the owning product's `tests/docker/`; these are reproducible test sources, not release inputs. Client ZIPs contain only their explicit allowlists, so `tests/docker/` and other harness files are excluded unless the allowlist says otherwise.
+- **Start with a clean test bootstrap.** Use `e2e_env.py start` to build mocks and Panel, `start_newapi()` for the isolated New API, and `newapi_e2e.py` for installation/channel setup and the model matrix. Pass the run-specific panel internal URL to Skill scenario containers; do not hardcode a previous run's container name. Stop with the same run ID.
 - Use only synthetic documents and mock payloads; treat a green run as protocol compatibility, not as inference quality or billing evidence. Tear down the container and only the PIDs this run started.
 - Diagnose `503` by reading the container's distributor log for the group and model, not by widening retries or substituting models in plugin source.
 - Observed rc.50 behavior, version-scoped and not a product contract:
@@ -230,6 +239,9 @@ Run each command from its owning project directory:
   - 管理 API 的令牌创建接收**顶层裸 Token 对象**（`{"name": ..., "group": "default", "unlimited_quota": true}`），不是 `{"token": {...}}` 包装形式；渠道 `setting` 字段必须是 JSON 字符串。新建实例需先 `POST /api/setup` 初始化 root（不会自动创建 root/123456），随后登录拿 dashboard access token。
   - 禁用 `fetch_setting.enable_ssrf_protection` 只影响本隔离实例；测试自签 COS 证书需把测试 CA 注入容器的系统 CA bundle（`SSL_CERT_FILE` 对 Go `x509.SystemCertPool` 有效），且容器重建后需重新注入。不要对运行中的 New API SQLite 直接写库；如需改测试配额，先停容器再改并重启，避免出现 `sqlite error 14` / 缓存不一致。
   - 旧任务与其生产插件版本绑定；删除该版本后，历史任务 artifact 可能报 `artifact_plugin_unavailable`，这是版本治理行为，不应被误判为插件下载逻辑缺陷。
+  - 新实例初始化用 `POST /api/setup`（`root` 不会自动创建），随后 `POST /api/user/login` 取得 dashboard access token；创建 API token 用顶层裸 Token 对象，不要包 `{"token": ...}`。渠道 `setting` 是 JSON 字符串；`PUT /api/channel/` 更新模型列表可生效，但删除/重建渠道能确保 abilities 全量同步。
+  - Skill 场景测试不能只检查退出码：成功场景必须断言文件签名/大小及上游请求形状（模型、seconds、frames、references、watermark、output_format），预检失败必须断言上游提交计数未增加。否则网络故障也可能被误记为“拒绝参数”。
+  - 自签 COS 测试证书的 CA 要注入运行容器系统信任库（Go 可读 `SSL_CERT_FILE`），容器重建后重新注入；`enable_ssrf_protection` 只在隔离实例中关闭。直接改 SQLite 前先停容器，避免 WAL/缓存不一致。
 
 ## Live verification and paid calls
 

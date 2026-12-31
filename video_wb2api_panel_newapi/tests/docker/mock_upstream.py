@@ -245,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json({
                     "requests": requests_log,
                     "submit_counts": submit_counts,
-                    "tasks": {tid: {"model": t.get("model"), "params": t.get("params"), "capability": t.get("capability")} for tid, t in tasks.items()},
+                    "tasks": {tid: {"model": t.get("model"), "params": t.get("params"), "capability": t.get("capability"), "legacy": t.get("legacy", False), "request": t.get("request"), "billing": t.get("billing")} for tid, t in tasks.items()},
                 })
         if self.path.startswith("/miora/v1/capabilities"):
             self._record(b"")
