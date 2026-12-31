@@ -63,7 +63,11 @@ This public repository distributes ten independent tools. This file holds the du
 ### Panel
 
 - Enforce the signed-result COS hostname allowlist in `contentUrl()` as well as `meta.allowedHosts`. Require HTTPS and never forward the Panel API key to COS.
-- Panel's current COS host is deployment-specific, not a claim that every deployment uses that bucket. Apply `cn:` prefixing uniformly.
+- Panel's current COS host is deployment-specific, not a claim that every deployment uses that bucket.
+- **Panel 1.2.0（2026-12-31，上游 `f0cf9e2` 起）的模型与成品规则更新**：模型提交按 realm 处理——`cn:` / `global:` / `miora:` 前缀原样保留；只有裸 legacy 模型（`minimax-video-h3`、`kling-video-v3`、`hunyuan-image-alpha`、`hunyuan-image-alpha-edit`）补一次 `cn:`；裸 miora 模型保持原样，让 Panel 按账号 `capabilities` 跨域选号。miora 的 MiniMax 视频 ID 是 `minimax-h3`（不是 `minimax-video-h3`）。`meta.models` 中使用 Panel 原生的 `global:minimax-h3`，避免裸 `minimax-h3` 与 New API 内置 `hailuo` 插件的 `MiniMax-H3` 大小写不敏感路由冲突；`cn:minimax-h3` 仍可显式透传，但不作为市场默认声明模型。新增模型必须同步 manifest、`meta.protocols` 的分协议 `models`、`index.json`、文档与转发测试，不能静默替换。
+- Panel 插件 1.2.0 同时声明 `openai_video` 与 `openai_image` 协议（需要支持这些协议的 New API 版本，本轮实测为 `v1.0.0-rc.53`）。图像走同步 `immediate` 终态；视频仍由 New API 轮询。图像只接受 `n=1`，miora 不支持 `mask`（只有 legacy `hunyuan-image-alpha-edit` 允许 mask）、不支持 `svg`/`gif`；`size` 与 `resolution`/`aspect_ratio` 互斥；`response_format` 由宿主负责。视频 `seconds` 必须是正整数；multipart `input_reference` 归一化为 Panel 兼容的 `image` data URL 占位符，原始文件上限 2 MiB，以适配 Panel 仅 JSON、4 MiB 请求体限制；`input_reference` 字符串不会被 miora 识别，必须转成 `image` 或 `input_reference.image_url`。
+- 成品下载使用 `credentialless: true`（仅 GET/HEAD，描述符不含 `headers`/`body`），不把 Panel key 或客户端凭据头发给 COS；`contentUrl()` 仍做严格 HTTPS + COS 主机后缀白名单校验（`myqcloud.com` / `cos.tj-global.qq.com`，含其子域，拒绝形似域名），合法 1–65535 端口允许（私有网关/隔离 fixture 可用非 443 端口），拒绝 HTTP、userinfo 和双斜杠路径。`meta.allowedHosts` 只接受精确 `host` / `host:port`，不支持通配符，不能用它代替代码级 COS 后缀校验。动态 COS 桶域名（如 miora 的 `cos.ap-hongkong.myqcloud.com`、`cos.tj-global.qq.com`）由 `contentUrl()` 后缀规则覆盖，不向 COS 转发 Panel key。
+- Panel 的用量事实：视频完成读取 `seconds`（字符串数字）、`size`（如 `768P`）、`usage.output_video_duration`、`usage.credit`（可含真实 `0`）；图像完成按实际 `data.length` 结算 `image_count` 并保留 `usage.credit`。图像用 `usageProfiles` 声明 `image_count` / `credit`，不要与视频字段混用。计费表达式用 `u("seconds")` / `u("resolution")` / `u("credit")` / `u("image_count")`，不要用裸 `image_count` 读取任务图片数。提交前预留不得依赖调用方声称的用量或文件名/MIME；缺省 `seconds` 用保守默认，不把零秒预留当作授权。
 
 ### Local OCR (plugin and Skill)
 
@@ -117,6 +121,7 @@ After every upgrade to a distributable project, regenerate its client ZIP withou
 | `unified-web-mcp/` | `unified-web-mcp/unified-web-mcp-package/unified-web-mcp-<version>.zip` |
 
 - Generate each archive from the exact source being released. Keep one authoritative copy; do not let stale or duplicate artifacts silently replace current source.
+- `video_wb2api_panel_newapi/video_wb2api_panel_newapi.zip` 的精确条目为：`README.md`、`CHANGELOG.md`、`package.json`、`plugin.js`、`tests/plugin.test.js`、`evals/plugin_fixture.json`（1.2.0 起，官方 `new-api plugin test --fixture` 与 `npm test` 共用该 fixture；`tests/docker/` 与 `evals/` 其他文件不进入该客户端 ZIP）。`jihuarst-image/jihuarst-image.zip` 与 `jihuarst-video/jihuarst-video.zip` 各为：`SKILL.md`、`config.example.json`、`scripts/generate.py`、`tests/test_generate.py`。
 - Use an explicit file allowlist. Verify CRC, clean-extraction offline tests, byte-for-byte source equality, and the archive-content credential and safety audit before staging.
 - Compare each ZIP entry against the repository path stored in that entry. Do not prepend the product directory when the entry already contains it; assert the complete expected entry set so a wrong mapping or empty archive cannot pass vacuously.
 - When Windows export filters change text line endings, compare ZIP entries with intended Git source blobs rather than checkout-transformed bytes.
@@ -218,6 +223,13 @@ Run each command from its owning project directory:
   - `GET /v1/tasks/<id>/artifacts` returns `409 artifact_not_ready` until the task reaches `SUCCESS`; that is expected sequencing, not a plugin defect.
   - `PUT /api/channel/` returns `record not found` (recreate with DELETE + POST); `PUT /api/user/` did not persist a quota change, direct SQLite did.
   - `docker restart` on a container that a `--network container:<target>` sidecar is attached to drops that sidecar; recreate and re-verify upstream reachability before re-testing.
+- Observed rc.53 behavior (2026-12-31，仅适用于本轮拉取的 `calciumion/new-api:latest` = `v1.0.0-rc.53`，revision `0143253591179419b6a1a374ee8e350018dd6c66`；不覆盖上面的 rc.50 历史记录，也不是产品契约)：
+  - `openai_image` 宿主协议存在（`POST /v1/images/generations`、`POST /v1/images/edits`），与 `openai_video` 可按 `{name, models}` 分别绑定模型；同步上游通过 `parseSubmitResponse` 的 `immediate` 终态交付，`protocols.openai_image.render(ctx, task)` 输出 `data` 数组，宿主按需内联 `b64_json`。
+  - 模型路由冲突按大小写不敏感的全模型名判定：裸 `minimax-h3` 与内置 `hailuo` 的 `MiniMax-H3` 冲突，`global:minimax-h3` / `cn:minimax-h3` 不冲突。新模型接入前应先检查内置插件模型清单，不要凭空假设裸 miora ID 可用。
+  - `buildContentRequest` 的 `credentialless: true` 仅允许 GET/HEAD 且描述符不能含 `headers` 或 `body`；此路径跳过 `allowedHosts` 主机白名单但仍受宿主 SSRF/端口校验，插件必须自行做成品域名白名单。`/content` 可透传客户端 Range（实测 206 + `Content-Range`）。
+  - 管理 API 的令牌创建接收**顶层裸 Token 对象**（`{"name": ..., "group": "default", "unlimited_quota": true}`），不是 `{"token": {...}}` 包装形式；渠道 `setting` 字段必须是 JSON 字符串。新建实例需先 `POST /api/setup` 初始化 root（不会自动创建 root/123456），随后登录拿 dashboard access token。
+  - 禁用 `fetch_setting.enable_ssrf_protection` 只影响本隔离实例；测试自签 COS 证书需把测试 CA 注入容器的系统 CA bundle（`SSL_CERT_FILE` 对 Go `x509.SystemCertPool` 有效），且容器重建后需重新注入。不要对运行中的 New API SQLite 直接写库；如需改测试配额，先停容器再改并重启，避免出现 `sqlite error 14` / 缓存不一致。
+  - 旧任务与其生产插件版本绑定；删除该版本后，历史任务 artifact 可能报 `artifact_plugin_unavailable`，这是版本治理行为，不应被误判为插件下载逻辑缺陷。
 
 ## Live verification and paid calls
 

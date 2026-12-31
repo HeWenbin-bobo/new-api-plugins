@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Generate or edit images through every configured jihuarst URL/model combination.
+"""Generate or edit images through configured Jihuarst or WorkBuddy Panel gateways.
 
 Supports two server modes:
 
 * ``/v1/images/generations`` -- text-to-image (JSON body).
 * ``/v1/images/edits``       -- image-to-image / reference guided editing
-  (multipart body, one or more ``image`` parts, optional ``mask``).
+  (Jihuarst: multipart body with ``image``/``image[]`` and optional ``mask``;
+  Panel: JSON body with ``image`` array of data URLs and optional ``mask``).
 
 Every URL is tried in turn; within a URL every model is tried; the first
 combination that returns a usable image wins.  Only the Python standard
@@ -27,6 +28,7 @@ import os
 import re
 import socket
 import tempfile
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -45,6 +47,26 @@ GPT26_MODELS = ["gpt-image-2.6-sunburst", "gpt-image-2.6-exact", "gpt-image-2.6-
 GPT_MODELS = [*GPT26_MODELS, "gpt-image-2.5", "gpt-image-2.5-flare", "gpt-image-2"]
 MODELS = [*GPT_MODELS, "hunyuan-image-alpha"]
 EDIT_MODELS = [*GPT_MODELS, "hunyuan-image-alpha-edit"]
+PANEL_LEGACY_IMAGE_MODELS = ["hunyuan-image-alpha", "hunyuan-image-alpha-edit"]
+MIORA_IMAGE_MODELS = [
+    "hy-image-3.5-official", "hy-image-3.5", "nano-banana-3",
+    "midjourney-v8.2", "gpt-image-2.6-sunburst-f",
+]
+PANEL_MODELS = [
+    "hy-image-3.5-official", "hy-image-3.5", "nano-banana-3",
+    "midjourney-v8.2", "gpt-image-2.6-sunburst-f", "hunyuan-image-alpha",
+]
+PANEL_EDIT_MODELS = [
+    "hy-image-3.5-official", "hy-image-3.5", "nano-banana-3",
+    "gpt-image-2.6-sunburst-f", "hunyuan-image-alpha-edit",
+]
+PANEL_MASK_MODELS = ["hunyuan-image-alpha-edit"]
+GATEWAY_MODES = {"auto", "jihuarst", "panel"}
+LEGACY_IMAGE_MODEL_IDS = frozenset({
+    "hunyuan-image-alpha", "hunyuan-image-alpha-edit",
+    "cn:hunyuan-image-alpha", "cn:hunyuan-image-alpha-edit",
+    "global:hy-image-3.5",
+})
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.json"
 LOGGER = logging.getLogger("jihuarst-image")
 SECRET_PATTERN = re.compile(r"(?i)\bsk-[A-Za-z0-9_-]+\b")
@@ -67,6 +89,9 @@ MAX_ENCODED_IMAGE_CHARS = 4 * (MAX_IMAGE_BYTES // 3 + 2)
 MAX_RESPONSE_BYTES = 256 * 1024 * 1024
 MAX_ERROR_BODY_BYTES = 64 * 1024
 MAX_REFERENCE_BYTES = 64 * 1024 * 1024
+# Miora uploads cap each reference at 30 MiB; Panel caps JSON bodies at 64 MiB.
+MAX_PANEL_REFERENCE_BYTES = 30 * 1024 * 1024
+MAX_PANEL_BODY_BYTES = 60 * 1024 * 1024
 
 ENDPOINT_GENERATIONS = "/v1/images/generations"
 ENDPOINT_EDITS = "/v1/images/edits"
@@ -203,7 +228,255 @@ def _build_image_opener(allow_private: bool = False) -> urllib.request.OpenerDir
 
 
 _IMAGE_OPENER = _build_image_opener()
-_GENERATION_OPENER = urllib.request.build_opener(_SameOriginRedirectHandler)
+# Never route gateway API keys through environment HTTP_PROXY variables.
+_GENERATION_OPENER = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}), _SameOriginRedirectHandler,
+)
+
+
+def resolve_gateway(base_url: str, gateway: str = "auto") -> str:
+    """Resolve one base URL's gateway mode (``jihuarst`` or ``panel``).
+
+    ``auto`` detects Panel by port 7863 or a hostname containing ``panel`` /
+    ``wb2api``; explicit modes override detection for every base URL.
+    """
+    if gateway not in GATEWAY_MODES:
+        raise ValueError(f"不支持的网关模式: {gateway}")
+    if gateway != "auto":
+        return gateway
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise ValueError("Base URL 不能为空")
+    try:
+        parts = urllib.parse.urlsplit(base_url.strip())
+        hostname = (parts.hostname or "").lower()
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError(f"无效的 Base URL: {base_url}") from exc
+    if parts.scheme.lower() not in {"http", "https"} or not hostname:
+        raise ValueError("Base URL 必须是带主机名的 HTTP(S) 地址")
+    if port is not None and not (1 <= port <= 65535):
+        raise ValueError("Base URL 端口必须在 1–65535 之间")
+    if port == 7863 or "panel" in hostname or "wb2api" in hostname:
+        return "panel"
+    return "jihuarst"
+
+
+def is_known_legacy_image_model(model: str) -> bool:
+    """Return whether a Panel model ID selects a legacy (non-miora) channel."""
+    if model.startswith("miora:"):
+        return False
+    return model in LEGACY_IMAGE_MODEL_IDS
+
+
+def _is_panel_mask_model(model: str) -> bool:
+    return not model.startswith("miora:") and (
+        model.removeprefix("cn:") == "hunyuan-image-alpha-edit"
+    )
+
+
+def _is_miora_raster_image(raw: bytes) -> bool:
+    """Miora sniffs magic bytes and rejects GIF/BMP/SVG reference uploads."""
+    return raw.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")) or (
+        len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+    )
+
+
+def _reference_data_url(path: Path) -> str:
+    _, data, mime = _read_reference(path)
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+
+
+def _validate_footnote(footnote: str | None) -> None:
+    if footnote is None:
+        return
+    if not isinstance(footnote, str) or len(footnote) > 32:
+        raise ValueError("footnote 必须是最长 32 字符的字符串")
+    if any(unicodedata.category(char) == "Cc" for char in footnote):
+        raise ValueError("footnote 不能包含控制字符")
+
+
+def _validate_panel_request(
+    mode: str,
+    count: int,
+    models: Sequence[str] | None,
+    references: Sequence[Path],
+    reference_data: Sequence[tuple[str, bytes, str]],
+    mask_data: tuple[str, bytes, str] | None,
+    size: str | None,
+    input_fidelity: str | None,
+    new_fields: dict[str, object],
+    markup: Path | None,
+    resolution: str | None,
+    aspect_ratio: str | None,
+    background: str | None,
+    watermark: bool | None,
+    footnote: str | None,
+    response_format: str,
+) -> None:
+    """Fail fast on Panel-incompatible input before any paid request."""
+    if mode != "panel":
+        return
+    if count != 1:
+        raise ValueError("Panel 网关单次只支持生成 1 张图片（n=1），请分次调用")
+    if response_format not in {"url", "b64_json"}:
+        raise ValueError("Panel 网关 response_format 仅支持 url 或 b64_json")
+    if new_fields.get("output_format") is not None and new_fields[
+            "output_format"] not in {"png", "jpeg", "webp"}:
+        raise ValueError("Panel 网关 output_format 仅支持 png / jpeg / webp")
+    unsupported = [
+        name for name in ("complexity", "svg", "frame_count", "frame_duration_ms", "markup")
+        if name in new_fields
+    ]
+    if input_fidelity is not None:
+        unsupported.append("input_fidelity")
+    if markup is not None:
+        unsupported.append("markup 文件")
+    if unsupported:
+        raise ValueError(
+            "Panel 网关不支持 Jihuarst 扩展参数: " + ", ".join(unsupported)
+        )
+    explicit_models = list(models) if models is not None else (
+        PANEL_MASK_MODELS if mask_data is not None else
+        (PANEL_EDIT_MODELS if references else PANEL_MODELS)
+    )
+    if mask_data is not None and not all(
+        _is_panel_mask_model(model) for model in explicit_models
+    ):
+        raise ValueError(
+            "mask 仅支持旧模型 hunyuan-image-alpha-edit；miora 模型不支持蒙版"
+        )
+    if size and size != "auto" and (resolution or aspect_ratio) and not all(
+        is_known_legacy_image_model(model) for model in explicit_models
+    ):
+        raise ValueError(
+            "miora 模型的 size 与 resolution/aspect_ratio 互斥；请只保留一种尺寸参数"
+        )
+    for model in explicit_models:
+        _validate_panel_params(
+            model, references, reference_data, size, resolution,
+            aspect_ratio, watermark, footnote,
+        )
+    if references:
+        total = sum((len(data) * 4 // 3) + 128 for _, data, _ in reference_data)
+        if mask_data is not None:
+            total += (len(mask_data[1]) * 4 // 3) + 128
+        if total > MAX_PANEL_BODY_BYTES:
+            raise ValueError("Panel 改图请求体预计超过 60 MiB，请先压缩参考图")
+
+
+def _validate_panel_params(
+    model: str,
+    references: Sequence[Path],
+    reference_data: Sequence[tuple[str, bytes, str]],
+    size: str | None,
+    resolution: str | None,
+    aspect_ratio: str | None,
+    watermark: bool | None,
+    footnote: str | None,
+) -> None:
+    """Validate per-model Panel constraints (also called per default-chain model)."""
+    if watermark is not None and not isinstance(watermark, bool):
+        raise ValueError("watermark 必须是布尔值")
+    _validate_footnote(footnote)
+    if is_known_legacy_image_model(model):
+        return
+    if size and size != "auto" and (resolution or aspect_ratio):
+        raise ValueError("miora 模型的 size 与 resolution/aspect_ratio 互斥")
+    for reference, (_, data, _) in zip(references, reference_data):
+        if not _is_miora_raster_image(data):
+            raise ValueError(
+                f"miora 参考图仅支持 PNG/JPEG/WebP（按文件签名识别）: {reference}"
+            )
+
+
+def _build_panel_request(
+    base_url: str,
+    model: str,
+    prompt: str,
+    api_key: str,
+    references: Sequence[Path],
+    mask: Path | None,
+    size: str | None,
+    quality: str | None,
+    new_fields: dict[str, object],
+    resolution: str | None,
+    aspect_ratio: str | None,
+    background: str | None,
+    watermark: bool | None,
+    footnote: str | None,
+    response_format: str,
+) -> tuple[urllib.request.Request, str]:
+    """Build a Panel JSON request for generations or edits (never multipart)."""
+    payload: dict[str, object] = {
+        "model": model,
+        "prompt": prompt,
+        "n": 1,
+        "response_format": response_format,
+    }
+    if references:
+        payload["image"] = [_reference_data_url(reference) for reference in references]
+        if mask is not None:
+            payload["mask"] = _reference_data_url(mask)
+    if size and size != "auto":
+        payload["size"] = size
+    if quality:
+        payload["quality"] = quality
+    if new_fields.get("output_format") is not None:
+        payload["output_format"] = new_fields["output_format"]
+    if not is_known_legacy_image_model(model):
+        if resolution:
+            payload["resolution"] = resolution
+        if aspect_ratio:
+            payload["aspect_ratio"] = aspect_ratio
+        if background:
+            payload["background"] = background
+        if watermark is not None:
+            payload["watermark"] = watermark
+        if footnote is not None:
+            payload["footnote"] = footnote
+    endpoint = ENDPOINT_EDITS if references else ENDPOINT_GENERATIONS
+    request = urllib.request.Request(
+        base_url.rstrip("/") + endpoint,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="POST",
+    )
+    return request, "edits" if references else "generations"
+
+
+URL_PATTERN = re.compile(r"(?i)https?://[^\s<>\"']+")
+
+
+def _safe_upstream_text(value: str, api_key: str) -> str:
+    """Strip signed artifact URLs and token-shaped strings from upstream errors."""
+    without_urls = URL_PATTERN.sub("[URL]", value)
+    return redact_secrets(without_urls, api_key)[:300]
+
+
+def _http_error_detail(error_body: bytes, api_key: str) -> str:
+    """Extract bounded, redacted error detail, preferring JSON error.message/code."""
+    if len(error_body) > MAX_ERROR_BODY_BYTES:
+        return "错误响应过大"
+    raw = error_body.decode("utf-8", errors="replace")
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, ValueError):
+        return _safe_upstream_text(raw[:300], api_key)
+    if isinstance(parsed, dict):
+        error = parsed.get("error")
+        if isinstance(error, dict):
+            message = error.get("message")
+            code = error.get("code")
+            parts = []
+            if isinstance(message, str) and message:
+                parts.append(message)
+            if code is not None and isinstance(code, (str, int, float)) and not isinstance(code, bool):
+                parts.append(f"code={code}")
+            if parts:
+                return _safe_upstream_text("; ".join(parts)[:300], api_key)
+        if isinstance(parsed.get("message"), str) and parsed["message"]:
+            return _safe_upstream_text(parsed["message"][:300], api_key)
+    return _safe_upstream_text(raw[:300], api_key)
 
 
 @dataclass(frozen=True)
@@ -599,8 +872,19 @@ def generate_image(
     input_fidelity: str | None = None,
     new_fields: dict[str, object] | None = None,
     markup: Path | None = None,
+    resolution: str | None = None,
+    aspect_ratio: str | None = None,
+    background: str | None = None,
+    watermark: bool | None = None,
+    footnote: str | None = None,
+    response_format: str = "url",
+    gateway: str = "auto",
 ) -> GenerationResult:
-    """Try models within each URL, returning after the first saved image."""
+    """Try models within each URL, returning after the first saved image.
+
+    Each base URL resolves its own gateway mode (``jihuarst`` or ``panel``), so
+    mixed URL lists select per-URL model chains and request rules correctly.
+    """
     if not prompt.strip():
         raise ValueError("提示词不能为空")
     if not api_key.strip():
@@ -609,14 +893,28 @@ def generate_image(
         raise ValueError(f"生成数量必须在 1..{MAX_IMAGE_COUNT} 之间")
     # Local input problems must fail fast, before any paid request: retrying
     # them across every URL/model would only repeat the same error and cost money.
-    for reference in references:
-        _read_reference(reference)
+    mask_data: tuple[str, bytes, str] | None = None
     if mask is not None:
         if len(references) != 1:
             raise ValueError("mask 只能与单张参考图一起使用")
-        _read_reference(mask)
+        mask_data = _read_reference(mask)
+    reference_data = [_read_reference(reference) for reference in references]
+    gateway_modes = [resolve_gateway(url, gateway) for url in base_urls]
+    if any(mode == "panel" for mode in gateway_modes):
+        for reference, (_, data, _) in zip(references, reference_data):
+            if len(data) > MAX_PANEL_REFERENCE_BYTES:
+                raise ValueError(f"Panel 参考图超过 30 MiB 上限: {reference}")
 
     new_fields = new_fields or {}
+    for base_url, mode in zip(base_urls, gateway_modes):
+        _validate_panel_request(
+            mode, count, models, references, reference_data, mask_data,
+            size, input_fidelity, new_fields, markup, resolution,
+            aspect_ratio, background, watermark, footnote, response_format,
+        )
+    _validate_footnote(footnote)
+    if watermark is not None and not isinstance(watermark, bool):
+        raise ValueError("watermark 必须是布尔值")
     has_gpt26_options = (
         any(name != "output_format" for name in new_fields)
         or new_fields.get("output_format") in {"svg", "gif"}
@@ -636,21 +934,51 @@ def generate_image(
         _read_reference(markup)
 
     errors: list[str] = []
-    selected_models = models if models is not None else (
-        GPT26_MODELS if has_gpt26_options else (EDIT_MODELS if references else MODELS)
-    )
-    total = len(base_urls) * len(selected_models)
+    total = 0
+    for mode in gateway_modes:
+        if models is not None:
+            total += len(models)
+        elif mode == "panel":
+            total += len(
+                PANEL_MASK_MODELS if mask is not None else
+                (PANEL_EDIT_MODELS if references else PANEL_MODELS)
+            )
+        else:
+            total += len(
+                GPT26_MODELS if has_gpt26_options else
+                (EDIT_MODELS if references else MODELS)
+            )
     attempt = 0
-    for base_url in base_urls:
+    for base_url, mode in zip(base_urls, gateway_modes):
+        if mode == "panel":
+            selected_models = list(models) if models is not None else (
+                PANEL_MASK_MODELS if mask is not None else
+                (PANEL_EDIT_MODELS if references else PANEL_MODELS)
+            )
+        else:
+            selected_models = models if models is not None else (
+                GPT26_MODELS if has_gpt26_options else (EDIT_MODELS if references else MODELS)
+            )
         for model in selected_models:
             attempt += 1
             LOGGER.info("尝试 %d/%d: %s | %s", attempt, total, base_url, model)
             try:
-                request, endpoint = _build_request(
-                    base_url, model, prompt, api_key, count,
-                    list(references), mask, size, quality, input_fidelity,
-                    new_fields, markup,
-                )
+                if mode == "panel":
+                    _validate_panel_params(
+                        model, references, reference_data, size, resolution,
+                        aspect_ratio, watermark, footnote,
+                    )
+                    request, endpoint = _build_panel_request(
+                        base_url, model, prompt, api_key, list(references), mask,
+                        size, quality, new_fields, resolution, aspect_ratio,
+                        background, watermark, footnote, response_format,
+                    )
+                else:
+                    request, endpoint = _build_request(
+                        base_url, model, prompt, api_key, count,
+                        list(references), mask, size, quality, input_fidelity,
+                        new_fields, markup,
+                    )
                 with _GENERATION_OPENER.open(request, timeout=timeout) as response:
                     response_body = response.read(MAX_RESPONSE_BYTES + 1)
                 if len(response_body) > MAX_RESPONSE_BYTES:
@@ -683,24 +1011,23 @@ def generate_image(
                         f"成功 {len(images)} 张）；将尝试下一组合。\n"
                         + "\n".join(redact_secrets(item, api_key) for item in failures)
                     )
-                revised = result.get("data", [{}])[0].get("revised_prompt")
+                first_item = entries[0] if entries and isinstance(entries[0], dict) else {}
+                revised = first_item.get("revised_prompt")
+                if not isinstance(revised, str):
+                    revised = None
                 targets = _output_targets(output_path, count)
                 saved = _write_images_atomically(targets, images)
             except urllib.error.HTTPError as exc:
                 try:
                     try:
                         error_body = exc.read(MAX_ERROR_BODY_BYTES + 1)
-                        detail = (
-                            "错误响应过大" if len(error_body) > MAX_ERROR_BODY_BYTES
-                            else error_body.decode("utf-8", errors="replace")[:300]
-                        )
+                        detail = _http_error_detail(error_body, api_key)
                     except Exception:
                         detail = "错误响应读取失败"
                 finally:
                     exc.close()
                 errors.append(
-                    f"{base_url} | {model} | {endpoint}: HTTP {exc.code} "
-                    f"{redact_secrets(detail, api_key)}"
+                    f"{base_url} | {model} | {endpoint}: HTTP {exc.code} {detail}"
                 )
                 LOGGER.warning("失败: %s", errors[-1])
                 continue
@@ -745,7 +1072,7 @@ def _json_value(text: str) -> object:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="使用 jihuarst 生成或编辑图片（支持参考图 / mask / 多图参考）"
+        description="使用 jihuarst 或 WorkBuddy Panel 生成或编辑图片（支持参考图 / mask / 多图参考）"
     )
     parser.add_argument("prompt", help="图片描述或编辑指令")
     parser.add_argument("-o", "--output", type=Path, default=Path("jihuarst-image.png"),
@@ -777,9 +1104,27 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--markup-json", default=None, metavar="JSON",
                         help="改图标注图层 JSON（与 --markup 互斥）")
     parser.add_argument("-n", "--count", type=int, default=1, help="生成数量")
-    parser.add_argument("--timeout", type=float, default=180.0, help="单次请求超时秒数")
+    parser.add_argument("--timeout", type=float, default=None,
+                        help="单次请求超时秒数（默认 Jihuarst 180 / Panel 240）")
     parser.add_argument("--model", default=None, help="仅使用指定模型，跳过其余模型")
     parser.add_argument("--base-url", default=None, help="仅使用指定 Base URL，跳过其余地址")
+    parser.add_argument("--gateway", choices=["auto", "jihuarst", "panel"], default="auto",
+                        help="网关模式；auto 按 Base URL 端口 7863 或 panel/wb2api 主机名检测")
+    parser.add_argument("--resolution", default=None,
+                        help="Panel miora 分辨率，如 1K/2K/4K（与 --size 互斥）")
+    parser.add_argument("--aspect-ratio", default=None,
+                        help="Panel miora 宽高比，如 16:9（与 --size 互斥）")
+    parser.add_argument("--background", default=None,
+                        help="Panel miora 背景，如 transparent（需模型支持）")
+    parser.add_argument("--response-format", choices=["url", "b64_json"], default="url",
+                        help="图片响应格式，默认 url")
+    watermark_group = parser.add_mutually_exclusive_group()
+    watermark_group.add_argument("--watermark", dest="watermark", action="store_true",
+                                 default=None, help="Panel miora 显式开启水印")
+    watermark_group.add_argument("--no-watermark", dest="watermark", action="store_false",
+                                 help="Panel miora 关闭水印（默认保持上游开启）")
+    parser.add_argument("--footnote", default=None,
+                        help="Panel miora 水印脚注（最长 32 字符，0 表示关闭）")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出结果摘要")
     return parser
 
@@ -806,8 +1151,14 @@ def main(argv: Iterable[str] | None = None) -> int:
         parser.error("mask 与 markup 互斥")
     if args.markup is not None and not args.ref:
         parser.error("markup 需要参考图，只能用于 edits 模式")
-    if not math.isfinite(args.timeout) or args.timeout <= 0:
+    if args.timeout is not None and (
+        not math.isfinite(args.timeout) or args.timeout <= 0
+    ):
         parser.error("--timeout 必须是正有限秒数")
+    try:
+        _validate_footnote(args.footnote)
+    except ValueError as exc:
+        parser.error(str(exc))
     try:
         new_fields = {
             name: value for name, value in {
@@ -838,6 +1189,27 @@ def main(argv: Iterable[str] | None = None) -> int:
 
     models = [args.model] if args.model else None
     base_urls = [args.base_url] if args.base_url else BASE_URLS
+    if args.timeout is not None:
+        timeout = args.timeout
+    else:
+        modes = {resolve_gateway(url, args.gateway) for url in base_urls}
+        timeout = 240.0 if modes == {"panel"} else 180.0
+    if args.gateway == "panel":
+        if args.count != 1:
+            parser.error("Panel 网关单次只支持生成 1 张图片（n=1），请分次调用")
+        jihuarst_only = [
+            flag for flag, value in (
+                ("--complexity", args.complexity), ("--svg", args.svg),
+                ("--frame-count", args.frame_count),
+                ("--frame-duration-ms", args.frame_duration_ms),
+                ("--markup", args.markup), ("--markup-json", args.markup_json),
+                ("--input-fidelity", args.input_fidelity),
+            ) if value is not None
+        ]
+        if jihuarst_only:
+            parser.error("Panel 网关不支持 Jihuarst 扩展参数: " + ", ".join(jihuarst_only))
+        if args.output_format in {"svg", "gif"}:
+            parser.error("Panel 网关 output_format 仅支持 png / jpeg / webp")
 
     try:
         result = generate_image(
@@ -846,7 +1218,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             load_api_key(),
             base_urls=base_urls,
             models=models,
-            timeout=args.timeout,
+            timeout=timeout,
             count=args.count,
             references=args.ref,
             mask=args.mask,
@@ -855,6 +1227,13 @@ def main(argv: Iterable[str] | None = None) -> int:
             input_fidelity=args.input_fidelity,
             new_fields=new_fields,
             markup=args.markup,
+            resolution=args.resolution,
+            aspect_ratio=args.aspect_ratio,
+            background=args.background,
+            watermark=args.watermark,
+            footnote=args.footnote,
+            response_format=args.response_format,
+            gateway=args.gateway,
         )
     except (OSError, ValueError, RuntimeError) as exc:
         LOGGER.error("%s", exc)

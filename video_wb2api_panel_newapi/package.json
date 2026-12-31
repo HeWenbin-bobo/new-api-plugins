@@ -1,7 +1,7 @@
 {
   "name": "workbuddy-panel-video",
-  "version": "1.1.2",
-  "description": "New API task plugin for WorkBuddy2API Panel asynchronous video generation",
+  "version": "1.2.0",
+  "description": "New API task plugin for WorkBuddy2API Panel video and image generation",
   "type": "module",
   "main": "plugin.js",
   "scripts": {
