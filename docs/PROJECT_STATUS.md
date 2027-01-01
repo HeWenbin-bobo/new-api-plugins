@@ -1,6 +1,6 @@
 # 项目进度
 
-> 最后更新：2026-12-31（Panel 1.2.1 国际版模型声明修复；当前工作分支 `fix/panel-global-model-catalog`）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
+> 最后更新：2027-01-01（Panel 1.2.1 国际版模型声明修复已合并并推送到 main）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
 
 ## Panel 国际版模型声明修复（2026-12-31，分支 `fix/panel-global-model-catalog`）
 
@@ -13,6 +13,9 @@
 - **新沉淀规则**：`AGENTS.md` 保留并继续执行“每次 commit 必须有详细 body”；新增 run-scoped Docker volume、全矩阵配额、禁止宿主机直读 SQLite、逐请求 realm 关联及后置命令不得掩盖失败的规则。`tests/docker/README.md` 记录可复现启动/停止方式，`CLAUDE.md` 仍仅含 `@AGENTS.md`。
 - **其它回归**：Hub 20、OCR 插件 14、Decisions 插件 17、Image Skill 194、Video Skill 175、OCR Skill 23、Decisions Skill 9、MCP 85、push guard 40，全部通过。
 - **未验证范围**：未调用真实 WorkBuddy/腾讯账号或付费推理，未验证真实质量/计费/退款、生产部署或公网市场安装。测试期间观察到 `new-api-slave` 自行重启；本任务没有对其执行启动、停止或重启命令，也未读取或修改其数据库。
+- **整理后的最终复验**：run ID `global-catalog-organized-final-1798782858-2315070`，**26 个主模型 + 8 个附加结果 = 34 项全部通过**；13 个 `global:` 模型（含 legacy `global:hy-image-3.5`）均验证当次任务选择国际账号。run-owned 容器、网络、volume 全部清理。合并后 `npm --prefix video_wb2api_panel_newapi test` 再次为 **73/73**，语法检查、发布元数据一致性与 push guard **40/40** 通过。
+- **发布结果（2027-01-01）**：修复分支两次详细提交 `30f313f`、`965471f` 已推送并保留；以 `--no-ff` 合并为 `73ec6a76f3d7305320fd134f514acb325380318b`（`merge: integrate complete Panel global model catalog`），`main` 已推送。首次 HTTPS 推送因凭据失效失败，通过本机 Git Credential Manager 浏览器重新授权后成功，未在仓库或状态记录中保存凭据。分支推送与 main 推送的实际 pre-push 均检查 **124 个唯一 blob**，未使用 `--no-verify`。
+- **远端内容核验**：合并提交本地 `HEAD` 与 `origin/main` 一致；GitHub 递归树 **119 个 blob、未截断**，与 `git ls-tree -r -l` 的路径/SHA/大小完全一致。固定合并 SHA 的 Raw 内容逐字节 MATCH：`index.json` 9,438、`plugin.js` 26,426（SHA-256 `a162256c24bb2178ccf0e6f85fbc14d4f7ea1d2b4b4beb2283068194f11b8b9b`）、Panel ZIP 31,005（SHA-256 `3401cb566df0f286a334f044231414c7994860e82ea164056957e9cfa15f7840`）、Image ZIP 44,359（SHA-256 `dafded9552c6f3f3ac18483250af60a3fbd791b0105774545f18199e09d09996`）、Video ZIP 31,105（SHA-256 `afef65992cd55dbe93d89d33de18129a1c8e213cafa8a85d4cac0c8904b79ae7`）、`AGENTS.md` 38,031 字节。功能分支未删除。
 
 ## Panel miora 图像/视频支持与全链路隔离验证（2026-12-31，分支 `feat/panel-miora-and-media-models`）
 
