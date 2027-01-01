@@ -23,7 +23,11 @@ ROOT = Path(__file__).resolve().parents[3]
 PLUGIN_PATH = ROOT / "video_wb2api_panel_newapi" / "plugin.js"
 ROOT_PASSWORD = "wbmi-local-test-root-pass-9f3c"
 PANEL_KEY = "wbmi-local-test-panel-key-3d9b6a72"
-PANEL_BASE_URL = os.environ.get("WBMI_PANEL_INTERNAL_URL", "http://wbmi-panel:7863")
+RUN_ID = os.environ.get("WBMI_E2E_RUN_ID", "").strip()
+DEFAULT_PANEL_URL = f"http://wbmi-{RUN_ID}-panel:7863" if RUN_ID else ""
+PANEL_BASE_URL = os.environ.get("WBMI_PANEL_INTERNAL_URL") or DEFAULT_PANEL_URL
+if not PANEL_BASE_URL:
+    raise RuntimeError("WBMI_PANEL_INTERNAL_URL (or WBMI_E2E_RUN_ID) is required")
 
 VIDEO_MODELS = ["minimax-video-h3", "global:minimax-video-h3", "kling-video-v3", "global:kling-video-v3",
                 "global:minimax-h3", "wan-3.0", "global:wan-3.0",
