@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 — 2026-12-31
+
+- 修复国际版模型声明不全：显式补齐 8 个 `global:` 视频模型（2 个 legacy + 6 个 miora）和 5 个 `global:` 图片模型（1 个 legacy + 4 个 miora）；此前除 `global:minimax-h3`、`global:hy-image-3.5` 外，国际版 miora 模型仅以裸 ID 出现在市场清单中。
+- 新增上游已验证的国际版 legacy `global:minimax-video-h3`、`global:kling-video-v3`。保留现有裸 miora ID 兼容已有渠道；`global:` 明确选择国际版账号，裸 ID 仍由 Panel 按 capabilities 跨域选号。未加入上游明确无国际版 legacy 路由的 `global:hunyuan-image-alpha*`。
+- `meta.models` 现为 27 个（15 视频 + 12 图片），同步双协议模型范围、图片 `usageProfiles`、市场 `index.json` 和文档；插件转发逻辑不变，所有 `global:` 名称原样发送给 Panel。
+- 新增国际版目录回归测试，逐一断言 13 个 `global:` 模型的协议归属、图片计费 profile 和提交模型名；Node 离线测试 **73/73** 通过（含 20 个官方 fixture 子测试）。隔离 New API rc.53 全矩阵 **15/15 视频 + 11/11 文生图**通过（仅 edits 的 `hunyuan-image-alpha-edit` 另由 mask 场景覆盖），并逐一验证 `global:` 当次任务选择国际账号。
+
 ## 1.2.0 — 2026-12-31
 
 - 新增 `openai_image` 协议，支持 Panel 文生图、图生图和 legacy mask 局部重绘；图片同步结果通过 `immediate` SUCCESS 返回，视频仍由 New API 轮询。

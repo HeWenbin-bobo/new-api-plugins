@@ -6,7 +6,7 @@
 
 ## 版本
 
-`1.2.0`
+`1.2.1`
 
 - 视频：`openai_video`，由 New API 提交、轮询并提供 `/content` 下载。
 - 图片：`openai_image`，同步返回 OpenAI ImageResponse；Panel 本身没有图片任务轮询接口，插件用 `immediate` 完成任务。
@@ -16,25 +16,32 @@
 
 ## 支持模型
 
-`meta.models` 共 16 个；`openai_video` 与 `openai_image` 的模型范围互不重叠。
+`meta.models` 共 27 个；`openai_video` 与 `openai_image` 的模型范围互不重叠。1.2.1 为已观测到的国际版模型补齐 `global:` 显式声明，同时保留裸 miora ID 兼容已有渠道。
 
-### 视频模型
-
-| 类别 | 模型 |
-|---|---|
-| 旧版（legacy） | `minimax-video-h3`、`kling-video-v3` |
-| miora（2026-12-30 观测样例） | `global:minimax-h3`、`wan-3.0`、`custom-model-happywan`、`custom-model-happywan-prime`、`seedance-2.5`、`pixverse-video-v7-f` |
-
-注意 miora 的 `minimax-h3`（Panel 内部模型 ID）与 legacy 的 `minimax-video-h3` 是不同模型，不能互换。**本插件在市场清单和渠道配置中使用 Panel 原生的 `global:minimax-h3` 形式**，因为裸 `minimax-h3` 会与 New API 内置 `hailuo` 插件的 `MiniMax-H3` 产生大小写不敏感的路由冲突；`cn:minimax-h3` 仍可显式透传，但不作为市场默认声明模型。
-
-### 图片模型
+### 视频模型（15 个）
 
 | 类别 | 模型 |
 |---|---|
-| 旧版（legacy） | `hunyuan-image-alpha`、`hunyuan-image-alpha-edit`、`global:hy-image-3.5` |
-| miora（2026-12-30 观测样例） | `hy-image-3.5`、`hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f` |
+| 国内版 legacy | `minimax-video-h3`、`kling-video-v3` |
+| 国际版 legacy（2026-11-05 上游实测两域有路由） | `global:minimax-video-h3`、`global:kling-video-v3` |
+| 国际版 miora（2026-12-30 观测） | `global:minimax-h3`、`global:wan-3.0`、`global:custom-model-happywan`、`global:custom-model-happywan-prime`、`global:seedance-2.5`、`global:pixverse-video-v7-f` |
+| 跨域 miora 兼容名 | `wan-3.0`、`custom-model-happywan`、`custom-model-happywan-prime`、`seedance-2.5`、`pixverse-video-v7-f` |
 
-**miora 模型目录是动态的。** 上述 miora ID、分辨率、参考图数量和时长限制来自指定日期的 `capabilities` 观测，不是 Panel 永久承诺；账号、区域和上游上下架都会改变实际能力。`global:hy-image-3.5` 显式路由到 legacy global，裸 `hy-image-3.5` 走 Panel 的 CN/miora 选择。带 `-f` 的模型是促销型号：观测时 `actual_credit` 为 `"0"`，不保证永远免费或持续可用。
+注意 miora 的 `minimax-h3`（Panel 内部模型 ID）与 legacy 的 `minimax-video-h3` 是不同模型，不能互换。**市场清单使用 `global:minimax-h3`，不使用会与 New API 内置 `hailuo` 插件的 `MiniMax-H3` 冲突的裸 `minimax-h3`**；`cn:minimax-h3` 仍可显式透传，但不作为市场默认声明模型。
+
+### 图片模型（12 个）
+
+| 类别 | 模型 |
+|---|---|
+| 国内版 legacy | `hunyuan-image-alpha`、`hunyuan-image-alpha-edit` |
+| 国际版 legacy | `global:hy-image-3.5` |
+| 国内版 miora（2026-12-30 观测） | `hy-image-3.5` |
+| 国际版 miora（2026-12-30 观测） | `global:hy-image-3.5-official`、`global:nano-banana-3`、`global:midjourney-v8.2`、`global:gpt-image-2.6-sunburst-f` |
+| 跨域 miora 兼容名 | `hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f` |
+
+**`global:` 是国际版选号前缀，不是模型类别。** `global:hy-image-3.5` 仍走 legacy；其他带 `global:` 的 miora ID 走国际版 miora。**miora 模型目录是动态的。** 上述 ID、分辨率、参考图数量和时长限制来自指定日期的 `capabilities` 观测，不是 Panel 永久承诺；账号、区域和上游上下架都会改变实际能力。裸 ID 由 Panel 按 capabilities 跨域选号，不代表只支持国内版；1.2.1 新增 `global:` 形式是为了让 New API 市场能明确选择国际版。带 `-f` 的模型是促销型号：观测时 `actual_credit` 为 `"0"`，不保证永远免费或持续可用。
+
+上游明确记录 `global:hunyuan-image-alpha` 没有 legacy 国际版路由，因此本插件不声明 `global:hunyuan-image-alpha` / `global:hunyuan-image-alpha-edit`，避免把必然失败的组合暴露到市场。
 
 ### Panel 模型路由
 
@@ -80,26 +87,26 @@
 workbuddy-panel-video
 ```
 
-版本为 `1.2.0`。数据库中的 `source` 必须是**完整 JS 源码**，不能只存 `file:///...` 路径。安装后检查运行日志没有 `compile task plugin` 错误。
+版本为 `1.2.1`。数据库中的 `source` 必须是**完整 JS 源码**，不能只存 `file:///...` 路径。安装后检查运行日志没有 `compile task plugin` 错误。
 
 ### 2. 创建渠道
 
 - 渠道类型：`Task Plugin (61)`
 - Base URL：`http://wb2api-panel.local:7863`（或你的 Panel HTTP(S) 地址，不可嵌入凭据、查询参数或片段）
 - 插件：`workbuddy-panel-video`
-- 模型：把需要的 16 个声明模型加入渠道 `models`；只配置一部分也可以，但未配置的模型不会被该渠道服务
+- 模型：把需要的 27 个声明模型加入渠道 `models`；只配置一部分也可以，但未配置的模型不会被该渠道服务
 - abilities：按你的用户分组配置
 
 视频示例：
 
 ```text
-minimax-video-h3,kling-video-v3,global:minimax-h3,wan-3.0,custom-model-happywan,custom-model-happywan-prime,seedance-2.5,pixverse-video-v7-f
+minimax-video-h3,global:minimax-video-h3,kling-video-v3,global:kling-video-v3,global:minimax-h3,wan-3.0,global:wan-3.0,custom-model-happywan,global:custom-model-happywan,custom-model-happywan-prime,global:custom-model-happywan-prime,seedance-2.5,global:seedance-2.5,pixverse-video-v7-f,global:pixverse-video-v7-f
 ```
 
 图片示例：
 
 ```text
-hunyuan-image-alpha,hunyuan-image-alpha-edit,global:hy-image-3.5,hy-image-3.5,hy-image-3.5-official,nano-banana-3,midjourney-v8.2,gpt-image-2.6-sunburst-f
+hunyuan-image-alpha,hunyuan-image-alpha-edit,global:hy-image-3.5,hy-image-3.5,hy-image-3.5-official,global:hy-image-3.5-official,nano-banana-3,global:nano-banana-3,midjourney-v8.2,global:midjourney-v8.2,gpt-image-2.6-sunburst-f,global:gpt-image-2.6-sunburst-f
 ```
 
 若 Panel 与 New API 在同一台主机，可以将 `wb2api-panel.local` 映射到 `127.0.0.1`。不要为了绕过 SSRF 而全局开放任意私有 IP。
@@ -156,7 +163,7 @@ npm run check
 new-api plugin test plugin.js --fixture evals/plugin_fixture.json
 ```
 
-本次未在本工作区运行该二进制 CLI；Node 测试使用相同 fixture 和精确 JSON 等值/错误子串断言。
+1.2.0 的 `new-api plugin lint` 与 `plugin test --fixture` 已在 rc.53 隔离容器验证；1.2.1 的验证结果见下方对应版本记录。Node 测试使用相同 fixture 和精确 JSON 等值/错误子串断言。
 
 ## 最小验证
 
@@ -202,6 +209,8 @@ Content-Type: application/json
 - 1.1.2 后续 COS 兼容解析当时仅做了离线验证。
 
 **1.2.0 的隔离端到端验证（2026-12-31，非真实付费调用）：** 在专用 Docker 网络中运行真实编译的 wb2api-panel（上游 `f0cf9e2`）、mock 腾讯 miora/legacy 上游和带自签 CA 的 HTTPS mock COS，并在隔离的 New API `v1.0.0-rc.53` 容器中安装本插件、创建 type 61 渠道后验证：全部 8 个声明视频模型完成提交→轮询→MP4 下载（`ftyp` 校验通过，含 `global:minimax-h3`、legacy `minimax-video-h3`/`kling-video-v3`、`wan-3.0`、`custom-model-happywan(-prime)`、`seedance-2.5`、`pixverse-video-v7-f`），7 个生图模型、图生图多参考图、legacy mask 局部重绘、`response_format=b64_json`、`n>1` 拒绝、miora mask 前置拒绝、`midjourney-v8.2` 2K 本地拒绝、Range 206 下载均通过；mock COS 收到的成品下载请求不含任何 `Authorization`/`Cookie` 头。官方 `new-api plugin lint` 与 `plugin test --fixture`（20/20）也在 rc.53 容器内通过。
+
+**1.2.1 的隔离端到端验证（2026-12-31，非真实付费调用）：** 使用 run ID `global-catalog-final-1798731043-2261600`，在真实编译的 wb2api-panel、mock 腾讯上游/HTTPS COS 和隔离 New API `v1.0.0-rc.53` 中安装本插件并创建 type 61 渠道。**15/15 视频模型**完成提交→轮询→MP4 下载（`ftyp` 校验通过），**11/11 文生图模型**返回有效图片；第 12 个图片声明 `hunyuan-image-alpha-edit` 仅 edits，由 legacy mask 场景覆盖。13 个 `global:` 模型逐一断言当次上游任务选择国际账号，裸 miora ID 兼容路径也通过。b64_json、参数拒绝、multipart 视频参考图、legacy mask、miora 多图 edits、miora mask 拒绝和 Range 206 均通过。官方 `new-api plugin lint` 与 `plugin test --fixture`（20/20）通过。
 
 **仍未验证的范围：** 真实 WorkBuddy/腾讯账号、真实 miora 出图/出片质量、真实积分计费与退款、公网 Raw 索引一键安装、用户的生产 `new-api-slave` 部署。上述隔离验证只证明插件与 New API/Panel 协议、参数、下载与凭据隔离行为正确，不等于真实模型的输出质量或实际费用已被实测；历史 MiniMax/Kling 报告也不能覆盖新增 miora 路径。
 

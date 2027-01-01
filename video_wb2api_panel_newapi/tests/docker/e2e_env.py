@@ -4,9 +4,10 @@ Starts mock Tencent upstream (miora + legacy /v2), an HTTPS mock COS host and a
 real compiled wb2api-panel binary on a private Docker network, with a
 self-signed test CA injected into the Panel container's trust store.
 
-No real WorkBuddy credentials or paid calls are involved. All state lives in
-`_upstream_refs/e2e-*` outside the Git repository (or under `.omc/artifacts`
-when used in-repo). The real `new-api-slave` container is never touched.
+No real WorkBuddy credentials or paid calls are involved. Run-owned panel
+configuration lives in `_upstream_refs/e2e-*` outside Git; New API state uses a
+run-scoped Docker volume so Windows bind mounts cannot split SQLite state.
+The real `new-api-slave` container is never touched.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ WORKSPACE = Path(os.environ.get("WBMI_E2E_WORKSPACE", r"F:\Claude\_upstream_refs
 RUN_ID = os.environ.get("WBMI_E2E_RUN_ID", f"{os.getpid()}-{int(time.time())}")
 RUN_PREFIX = f"wbmi-{RUN_ID}"
 NETWORK = os.environ.get("WBMI_E2E_NETWORK", f"wbmi-net-{RUN_ID}")
+NEWAPI_VOLUME = f"wbmi-newapi-data-{RUN_ID}"
 COS_HOST = "cos.ap-hongkong.myqcloud.com"
 COS_PORT = 443
 COS_BASE_URL = f"https://{COS_HOST}"
@@ -171,7 +173,7 @@ def start(reset: bool = True) -> dict:
         "mockcos_url": f"https://127.0.0.1:{MOCKCOS_PORT}",
         "ca_cert": str(work / "certs" / "ca.crt"),
         "workdir": str(work),
-        "newapi_db": str(WORKSPACE / f"e2e-newapi-{RUN_ID}" / "data" / "one-api.db"),
+        "newapi_volume": NEWAPI_VOLUME,
     }
 
 
@@ -181,6 +183,7 @@ def stop() -> None:
     for role in ("panel", "mockup", "mockcos", "newapi"):
         sh("docker", "rm", "-f", container_name(role), check=False)
     sh("docker", "network", "rm", NETWORK, check=False)
+    sh("docker", "volume", "rm", NEWAPI_VOLUME, check=False)
 
 
 def main() -> int:
@@ -200,9 +203,11 @@ def main() -> int:
 
 
 def start_newapi(ca_cert: str, port: int = 13001) -> dict:
-    """Start an isolated New API rc.53 container with its own SQLite and trust store."""
-    work = WORKSPACE / f"e2e-newapi-{RUN_ID}" / "data"
-    work.mkdir(parents=True, exist_ok=True)
+    """Start isolated New API with a run-owned volume and synthetic test quota."""
+    existing = sh("docker", "volume", "inspect", NEWAPI_VOLUME, check=False)
+    if existing.returncode == 0:
+        raise RuntimeError(f"volume already exists, refusing to reuse it: {NEWAPI_VOLUME}")
+    sh("docker", "volume", "create", NEWAPI_VOLUME)
     run_container(container_name("newapi"),
                   "-p", f"127.0.0.1:{port}:3000",
                   "-e", "SQL_DSN=",
@@ -210,10 +215,25 @@ def start_newapi(ca_cert: str, port: int = 13001) -> dict:
                   "-e", "CRYPTO_SECRET=wbmi-local-crypto-secret-not-real",
                   "-e", f"FRONTEND_BASE_URL=http://127.0.0.1:{port}",
                   "-e", "SSL_CERT_FILE=/certs/ca.crt",
-                  "-v", f"{work}:/data",
+                  "-v", f"{NEWAPI_VOLUME}:/data",
                   "-v", f"{ca_cert}:/certs/ca.crt:ro",
                   "calciumion/new-api:latest")
-    return {"base_url": f"http://127.0.0.1:{port}", "container": container_name("newapi")}
+    return {"base_url": f"http://127.0.0.1:{port}", "container": container_name("newapi"),
+            "volume": NEWAPI_VOLUME}
+
+
+def set_newapi_test_quota(quota: int = 10_000_000_000) -> None:
+    """Adjust only the stopped run's volume; never use a shared deployment."""
+    name = container_name("newapi")
+    sh("docker", "stop", name)
+    try:
+        sh("docker", "run", "--rm", "-v", f"{NEWAPI_VOLUME}:/data",
+           "python:3.10-slim-bookworm", "python", "-c",
+           "import sqlite3; con=sqlite3.connect('/data/one-api.db'); "
+           f"con.execute('UPDATE users SET quota=? WHERE username=?', ({int(quota)}, 'root')); "
+           "assert con.total_changes == 1, con.total_changes; con.commit(); con.close()")
+    finally:
+        sh("docker", "start", name)
 
 
 if __name__ == "__main__":
