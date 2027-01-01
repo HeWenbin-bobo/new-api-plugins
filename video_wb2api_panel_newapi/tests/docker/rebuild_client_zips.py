@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -86,6 +87,15 @@ def safe_entry(name: str) -> None:
         raise AssertionError(f"nested archive: {name}")
 
 
+def write_deterministic_zip(target: Path, entries: list[tuple[str, bytes]]) -> None:
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for name, raw in entries:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o100644 << 16
+            zf.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+
 def rebuild() -> dict:
     secrets = local_secret_values()
     assert len(secrets) >= 1, "no non-empty local credential values found; the audit setup is invalid"
@@ -98,19 +108,26 @@ def rebuild() -> dict:
         with tempfile.NamedTemporaryFile(dir=zip_path.parent, suffix=".zip.tmp", delete=False) as tmp:
             tmp_path = Path(tmp.name)
         try:
-            with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-                for entry in entries:
-                    src = product / entry
-                    assert src.is_file(), f"missing source {src}"
-                    raw = src.read_bytes()
-                    # Match the repository's existing archives: plain flat names,
-                    # bytes taken from the worktree (LF-normalized text where the
-                    # checkout has CRLF is handled at read time by git attributes).
-                    zf.writestr(entry, raw)
-            os.replace(tmp_path, zip_path)
+            entries_bytes = []
+            for entry in entries:
+                src = product / entry
+                assert src.is_file(), f"missing source {src}"
+                entries_bytes.append((entry, src.read_bytes()))
+            write_deterministic_zip(tmp_path, entries_bytes)
+            for attempt in range(20):
+                try:
+                    os.replace(tmp_path, zip_path)
+                    break
+                except PermissionError:
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.25)
         finally:
             if tmp_path.exists():
-                tmp_path.unlink()
+                try:
+                    tmp_path.unlink()
+                except PermissionError:
+                    pass
         # Verify
         with zipfile.ZipFile(zip_path) as zf:
             assert zf.testzip() is None, f"CRC failure in {zip_rel}"
