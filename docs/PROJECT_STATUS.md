@@ -1,6 +1,25 @@
 # 项目进度
 
-> 最后更新：2027-01-01（Panel 1.2.1 已发布；本机真实授权包保密规则已整理）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
+> 最后更新：2027-01-02（Panel 上游 `803bdb7` 与 New API v1.0.0 全量隔离验证完成；四项授权真实账号最小测试结果已记录）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
+
+## Panel 最新上游 / New API v1.0.0 全量验证与四项真实最小测试（2027-01-02，分支 `feat/panel-stable-media-refresh`）
+
+- **固定基线**：Panel `803bdb71b4c72b5633501d68cad193a2323dcab8`（独立编译二进制 29,166,709 字节）；New API `v1.0.0` 正式版（镜像 digest `sha256:bfe5e40a3e03e2289857f2976ae91501c2af3f8710ae6e88bdc143d1f51241f4`，revision `6c4073c5522ea6324d5933aa2bce558573e1deda`）。上游 Go `internal/upstream`、`internal/server` 测试通过；插件官方 `plugin lint` 与 fixture **20/20** 通过，插件源码仍为 **1.2.1**（无证据要求重写或改版）。
+- **产品与测试改动**：两个 Skill 的 Panel 默认链加入显式 `global:` 候选并补充单次提交、原生参数与国际版示例测试；`--model` 严格只提交一次；Jihuarst 默认链不变。测试基座固定上游 revision（不可由环境变量覆盖）、要求干净源码树并写入 `.provenance` 构建来源文件才复用缓存二进制；New API 固定 digest `sha256:bfe5e40...` 并校验 label revision；`newapi_e2e.py` 默认 Panel 内部地址按 `WBMI_E2E_RUN_ID` 派生；客户端 ZIP 使用固定时间戳确定性打包（`write_deterministic_zip`），两次连续重建逐字节一致。基座测试共 **8/8**（5 个 provenance/digest 测试 + 3 个确定性 ZIP 测试），基座测试文件均不进入客户端 ZIP。
+- **独立审查修正记录**：首轮审查指出 2 个 HIGH（New API 仍用可变 `latest`、revision 目录可复用脏源码或无来源缓存二进制），均已按 RED→GREEN 修复并验证；另发现 `ef835cb` 等旧本地提交混入 ZIP 或包含不实的确定性/计数正文，已在**未推送**前提下将未推送提交重新拆分为“测试 / 基座 / 文档 / ZIP”边界清晰的提交（所有重写均不动 `8c9fd17` 及之前的基线）。
+- **已验证计数**：离线最终 `jihuarst-image` **196/196**、`jihuarst-video` **177/177**、Panel 插件 **73/73**；加固后干净 ZIP 解压测试同样为 **73 / 196 / 177** 全部通过；推送保护 **40/40** 通过。加固后测试基座 run `hardened-verified-1798822777-2782138`（使用 digest 固定 New API v1.0.0 与带 provenance 的 Panel `803bdb7` 二进制）隔离全矩阵 **34/34** 通过并清理全部 run 资源。真实 Skill CLI 场景（固定编译 Panel + mock 上游/HTTPS COS）Image **12/12**、Video **13/13**。
+- **最终确定性客户端 ZIP**：三份归档在 `04dddd8` 中提交，连续两次重建逐字节一致，以下 SHA-256 已从提交文件实测读回核验：
+  - Panel `video_wb2api_panel_newapi.zip`：**30,922 字节**，SHA-256 `24258f83c732dd80c62c454b7fdd8ee000c48d380aa13be6c8def4cdd82cddf7`（6 个条目内容与已发布 1.2.1 完全一致，仅归一化时间戳使哈希可复现）。
+  - Image `jihuarst-image.zip`：**44,631 字节**，SHA-256 `3f885c692cf0dc2db31a20401cb981c9f62fe4fba6b3b8ff4ca85033eb7b0573`（4 个条目）。
+  - Video `jihuarst-video.zip`：**31,405 字节**，SHA-256 `11af91286e4e02543ac3b2f84ab93503ce854287164a7b38b00c9857a3e6bb6c`（4 个条目）。
+- **真实 capabilities 只读检查**：CN 账号 `/miora/v1/capabilities` 返回 **HTTP 401**，因此本轮只使用 global 账号，不用于 CN 测试。global 账号目录确认图像 `hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f` 与视频 `minimax-h3`、`wan-3.0`、`custom-model-happywan`、`custom-model-happywan-prime`、`seedance-2.5`、`pixverse-video-v7-f` 均存在。
+- **已批准四项真实结果（各固定单模型，未跨模型替换）**：
+  - `global:gpt-image-2.6-sunburst-f`（免费图像候选）：上游返回 HTTP **502**「当前模型暂不可用」，Panel 报任务终止且未自动重提，**无产物**。首次 502 后诊断操作又重复发送了一次相同请求，第二次同样 502；这是流程执行失误，已明确记录并写入禁止重发规则。两次未自动重提、未换模型。
+  - `global:pixverse-video-v7-f`（免费视频候选）：上游返回 HTTP **502**「上游出片失败：当前模型暂不可用」，任务终止，**无产物，未重试**。该观测再次证明 `-f` 促销后缀不保证当前可用或永远免费。
+  - `global:hy-image-3.5-official`（付费图像）：**成功**，HTTP 200，2048×2048 PNG，本地 **4,559,092 字节**，SHA-256 `7ab65e3e7a23d37e9a5e6594765818586801a56abd83d17bf04d00087c1d8ebb`，PNG 签名通过，报告 `usage.credit = 4.06`。图像下载不带上游凭据。
+  - `global:minimax-h3`（付费视频）：**成功**，固定 4s / 768P / 16:9，只轮询原提交任务直至 `completed`，经 Panel `/content` 下载得到 `ftyp` MP4，**929,505 字节**，SHA-256 `6ce92b7101179aebefeb58ee869a5d4bcbe79ed9929bb7427c0dbf78c6be8538`，报告 `usage.credit = 40.64`。未做编解码器/时长或主观画质验收。
+- **真实测试基础设施与安全清理**：独立 run 使用规范化本地 auth 副本，禁用签到/旅行/活动/保活/成长/余额刷新/watchdog/metrics/admin，未调用非 dry-run 导入接口；临时容器（`wbmi-live-panel`）与含真实凭据的目录已删除，未触碰生产 `new-api-slave` 或用户现有 Panel 部署。付费成品和原始本地响应仅保留在仓库外私有目录，不进入 Git、发布 ZIP 或公开文档（不公开任务 ID、账号标识、签名 URL）。
+- **未验证范围**：两个 `-f` 模型的真实成功交付、CN 账号当前能力、其余未选模型、视觉质量/客观指标、退款/积分对账、公网 Raw 市场一键安装及生产部署。本分支**尚未推送或合并**，需单独获得用户授权。
 
 ## 本机真实授权包与项目文件整理（2027-01-01，分支 `docs/local-credential-handling`）
 
