@@ -1629,6 +1629,33 @@ class PanelGatewayTests(GenerateTests):
         self.assertEqual("webp", payload["output_format"])
         self.assertEqual("b64_json", payload["response_format"])
 
+    def test_panel_global_miora_model_keeps_native_fields(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("cat", self.output, "test-key", [url],
+                                       ["global:nano-banana-3"], 2,
+                                       resolution="2K", aspect_ratio="16:9",
+                                       background="transparent", watermark=False,
+                                       footnote="0", new_fields={"output_format": "webp"})
+        self.assertEqual(1, len(server.requests))
+        payload = server.requests[0]["payload"]
+        self.assertEqual("global:nano-banana-3", payload["model"])
+        self.assertEqual("2K", payload["resolution"])
+        self.assertEqual("16:9", payload["aspect_ratio"])
+        self.assertEqual("transparent", payload["background"])
+        self.assertIs(payload["watermark"], False)
+        self.assertEqual("0", payload["footnote"])
+        self.assertEqual("webp", payload["output_format"])
+
+        gif = Path(self.tempdir.name) / "ref.gif"
+        gif.write_bytes(b"GIF89a" + b"synthetic")
+        with self.panel_api([200]) as (server, url):
+            with self.assertRaisesRegex(ValueError, "PNG/JPEG/WebP"):
+                self.module.generate_image(
+                    "paint", self.output, "test-key", [url],
+                    ["global:nano-banana-3"], 2, references=[gif],
+                )
+            self.assertEqual([], server.requests)
+
     def test_panel_model_names_are_sent_verbatim(self) -> None:
         for model in ("cn:hunyuan-image-alpha", "global:hy-image-3.5",
                       "miora:global:hy-image-3.5", "hy-image-3.5"):

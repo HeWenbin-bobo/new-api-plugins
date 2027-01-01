@@ -1207,6 +1207,18 @@ class PanelGatewayTests(GenerateTests):
         self.assertEqual(["minimax-h3"], [r["payload"]["model"] for r in server.requests])
         self.assertEqual(1, server.post_count)
 
+    def test_explicit_global_model_pins_exactly_one_panel_submission(self) -> None:
+        with fake_api([200], task_statuses=["queued", "completed"], video_url=None) as (server, url):
+            self.module.generate_video(
+                "cat", self.output, "test-key", [url], ["global:minimax-h3"],
+                gateway="panel", seconds=4, timeout=2, poll_interval=0, max_wait=2,
+            )
+        self.assertEqual(1, server.post_count)
+        self.assertEqual(1, len([
+            request for request in server.requests if request["method"] == "POST"
+        ]))
+        self.assertEqual("global:minimax-h3", server.requests[0]["payload"]["model"])
+
     def test_explicit_model_terminal_failure_does_not_switch_models(self) -> None:
         with fake_api([200, 200], task_statuses=["queued", "failed"]) as (server, url):
             with self.assertRaisesRegex(RuntimeError, "1 次 URL/模型组合"):
