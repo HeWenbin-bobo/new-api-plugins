@@ -1,6 +1,15 @@
 # 项目进度
 
-> 最后更新：2026-12-31（Panel miora 图像/视频支持与全链路隔离验证，已合并并推送到 main）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
+> 最后更新：2026-12-31（Panel 1.2.1 国际版模型声明修复；当前工作分支 `fix/panel-global-model-catalog`）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
+
+## Panel 国际版模型声明修复（2026-12-31，分支 `fix/panel-global-model-catalog`）
+
+- **根因**：1.2.0 的 16 模型中，国际版 miora 除 `global:minimax-h3` 外均以裸 ID 声明；裸 ID 虽能由 Panel 跨域选号，但 New API 市场无法明确展示/选择国际版，且上游已验证的国际 legacy `global:minimax-video-h3` / `global:kling-video-v3` 漏声明。`global:` 是选号前缀，不代表 legacy/miora 类别。
+- **1.2.1 修复**：`meta.models` 扩为 **27 个（15 视频 + 12 图片）**，显式包含 **8 个国际版视频 + 5 个国际版图片**；保留裸 miora ID 兼容旧渠道。未添加上游明确无国际 legacy 路由的 `global:hunyuan-image-alpha*`。同步 `meta.protocols`、图片 `usageProfiles`、`index.json`、根/产品文档与测试；插件 LF SHA-256 为 `a162256c24bb2178ccf0e6f85fbc14d4f7ea1d2b4b4beb2283068194f11b8b9b`。
+- **测试先行**：新增国际目录回归后，旧代码在版本与 `global:minimax-video-h3` 等断言处失败（73 项中 3 失败）；补齐声明后 `npm test` **73/73**（含 20 个 fixture 子测试）通过。官方 rc.53 `plugin lint` 通过、`plugin test --fixture` **20/20** 通过。
+- **全量隔离验证**：run ID `global-catalog-final-1798731043-2261600`，真实编译 Panel + mock 腾讯/COS + New API rc.53。最终结果 **26 个主模型 + 7 个附加场景 = 33 项**：15/15 视频完成提交、轮询和 MP4 下载，11/11 文生图成功；仅 edits 的 `hunyuan-image-alpha-edit` 由 legacy mask 覆盖。13 个 `global:` 模型逐一验证当次任务 `realm=global`；b64_json、参数拒绝、multipart、legacy/miora edits、mask 拒绝、Range 206 均通过。数据库使用 run 专属 Docker volume，避免 Windows bind mount 下宿主/容器 SQLite 状态不一致；配额仅在停容器后修改该 run 的数据库，令牌通过管理 API 获取。
+- **其它回归**：Hub 20、OCR 插件 14、Decisions 插件 17、Image Skill 194、Video Skill 175、OCR Skill 23、Decisions Skill 9、MCP 85、push guard 40，全部通过。
+- **未验证范围与发布状态**：未调用真实 WorkBuddy/腾讯账号或付费推理，未验证真实质量/计费/退款、生产部署或公网市场安装。本项当前是本地新分支工作，**尚未提交、合并或推送**。测试期间观察到 `new-api-slave` 自行重启；本任务没有对其执行启动、停止或重启命令，也未读取或修改其数据库。
 
 ## Panel miora 图像/视频支持与全链路隔离验证（2026-12-31，分支 `feat/panel-miora-and-media-models`）
 

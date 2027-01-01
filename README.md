@@ -85,9 +85,10 @@ flowchart LR
 
 > 添加的是上方 **Raw `index.json` 地址**，不是 GitHub 仓库主页。插件位于子目录不影响安装；索引中的 `versions[].path` 会精确定位源码，并通过 SHA-256 固定当前版本。
 
-5. 若使用 wb2api Panel，改为安装 **WorkBuddy Panel Video**（当前 1.2.0），key 为 `workbuddy-panel-video`，默认端口为 `7863`。不要混用 Hub 与 Panel 插件；Panel 的 COS 白名单及实测限制见其文档。
-   - **视频模型（8 个）**：`minimax-video-h3`、`kling-video-v3`、`global:minimax-h3`、`wan-3.0`、`custom-model-happywan`、`custom-model-happywan-prime`、`seedance-2.5`、`pixverse-video-v7-f`。
-   - **图片模型（8 个）**：`hunyuan-image-alpha`、`hunyuan-image-alpha-edit`、`global:hy-image-3.5`、`hy-image-3.5`、`hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f`。
+5. 若使用 wb2api Panel，改为安装 **WorkBuddy Panel Video**（当前 1.2.1），key 为 `workbuddy-panel-video`，默认端口为 `7863`。不要混用 Hub 与 Panel 插件；Panel 的 COS 白名单及实测限制见其文档。
+   - **视频模型（15 个）**：`minimax-video-h3`、`global:minimax-video-h3`、`kling-video-v3`、`global:kling-video-v3`、`global:minimax-h3`、`wan-3.0`、`global:wan-3.0`、`custom-model-happywan`、`global:custom-model-happywan`、`custom-model-happywan-prime`、`global:custom-model-happywan-prime`、`seedance-2.5`、`global:seedance-2.5`、`pixverse-video-v7-f`、`global:pixverse-video-v7-f`。
+   - **图片模型（12 个）**：`hunyuan-image-alpha`、`hunyuan-image-alpha-edit`、`global:hy-image-3.5`、`hy-image-3.5`、`hy-image-3.5-official`、`global:hy-image-3.5-official`、`nano-banana-3`、`global:nano-banana-3`、`midjourney-v8.2`、`global:midjourney-v8.2`、`gpt-image-2.6-sunburst-f`、`global:gpt-image-2.6-sunburst-f`。
+   - `global:` 明确选择国际版账号；裸 miora ID 由 Panel 按 capabilities 跨域选号。1.2.1 补齐 8 个国际版视频模型和 5 个国际版图片模型，不加入上游无国际版 legacy 路由的 `global:hunyuan-image-alpha*`。
    - 该插件同时声明 `openai_video` 与 `openai_image` 协议，**需要支持这些协议的 New API 版本（本轮实测为 `v1.0.0-rc.53`）**；旧版 New API 可能无法加载。渠道类型仍为 `Task Plugin (61)`，`setting.task_plugin_key = workbuddy-panel-video`，渠道 `models` 应覆盖要调用的模型（默认与 `meta.models` 一致）。
    - 视频走 `POST /v1/videos` → 轮询 `GET /v1/videos/{task_id}` → 下载 `GET /v1/videos/{task_id}/content`；图片走 `POST /v1/images/generations`（JSON）与 `POST /v1/images/edits`（JSON/multipart），同步返回 `data[].url` 或 `b64_json`。miora 模型目录由上游 `capabilities` 动态下发，清单只代表已观测样例，`-f` 后缀模型当前活动限免，不承诺永久免费。
 6. 若使用文档解析，安装 **Local Document OCR**，key 为 `local-ocr`，将渠道 Base URL 指向独立部署的 OCR 任务网关并选择七种模型之一（默认 `mineru-pipeline-cpu`）。插件不包含 OCR 模型、推理服务或文档存储；私有网关的部署和鉴权由其管理员负责。默认网关地址为明文 HTTP，仅适合可信回环/私网；跨不可信网络时应使用具备正常证书校验的 HTTPS，避免密钥与文档在传输中暴露。

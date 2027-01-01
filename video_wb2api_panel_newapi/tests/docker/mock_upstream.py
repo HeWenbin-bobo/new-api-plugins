@@ -203,6 +203,7 @@ class Handler(BaseHTTPRequestHandler):
             "path": self.path,
             "headers": {k.lower(): v for k, v in self.headers.items() if k.lower() not in {"authorization", "x-api-key"}},
             "has_authorization": "authorization" in {k.lower() for k in self.headers},
+            "realm": self._realm(),
             "body_len": len(body),
             "time": time.time(),
         }
@@ -245,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json({
                     "requests": requests_log,
                     "submit_counts": submit_counts,
-                    "tasks": {tid: {"model": t.get("model"), "params": t.get("params"), "capability": t.get("capability"), "legacy": t.get("legacy", False), "request": t.get("request"), "billing": t.get("billing")} for tid, t in tasks.items()},
+                    "tasks": {tid: {"model": t.get("model"), "params": t.get("params"), "capability": t.get("capability"), "realm": t.get("realm"), "legacy": t.get("legacy", False), "request": t.get("request"), "billing": t.get("billing")} for tid, t in tasks.items()},
                 })
         if self.path.startswith("/miora/v1/capabilities"):
             self._record(b"")
@@ -323,6 +324,7 @@ class Handler(BaseHTTPRequestHandler):
                 "created_at": int(time.time()),
                 "completed_at": int(time.time()),
                 "model": model,
+                "realm": self._realm(),
                 "legacy": True,
                 "seconds": int(seconds) if str(seconds).isdigit() else 5,
                 "data": [{"url": LEGACY_COS_URL}],
@@ -389,12 +391,14 @@ class Handler(BaseHTTPRequestHandler):
         else:
             return self._send_json({"code": 1, "msg": "unknown capability"}, 400)
         tid = "mmt_" + uuid.uuid4().hex[:24]
+        realm = self._realm()
         if "FORCE_FAIL" in prompt and kind == "video":
             task = {
                 "task_id": tid,
                 "status": "failed",
                 "capability": capability,
                 "model": model,
+                "realm": realm,
                 "params": params,
                 "error": {"code": "content_blocked", "message": "synthetic content blocked for test"},
                 "billing": {"actual_credit": "0"},
@@ -415,6 +419,7 @@ class Handler(BaseHTTPRequestHandler):
                 "status": "succeeded",
                 "capability": capability,
                 "model": model,
+                "realm": realm,
                 "params": params,
                 "created_at": int(time.time()),
                 "effective_params": {"size": params.get("size") or params.get("resolution") or "2048x2048"},
@@ -432,6 +437,7 @@ class Handler(BaseHTTPRequestHandler):
             "status": "succeeded",
             "capability": capability,
             "model": model,
+            "realm": realm,
             "params": params,
             "created_at": int(time.time()),
             "effective_params": {"size": params.get("resolution") or "768P", "seconds": seconds},

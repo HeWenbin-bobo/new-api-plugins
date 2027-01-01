@@ -26,10 +26,14 @@ ROOT_PASSWORD = "wbmi-local-test-root-pass-9f3c"
 PANEL_KEY = "wbmi-local-test-panel-key-3d9b6a72"
 PANEL_BASE_URL = os.environ.get("WBMI_PANEL_INTERNAL_URL", "http://wbmi-panel:7863")
 
-VIDEO_MODELS = ["minimax-video-h3", "kling-video-v3", "global:minimax-h3", "wan-3.0",
-                "custom-model-happywan", "custom-model-happywan-prime", "seedance-2.5", "pixverse-video-v7-f"]
+VIDEO_MODELS = ["minimax-video-h3", "global:minimax-video-h3", "kling-video-v3", "global:kling-video-v3",
+                "global:minimax-h3", "wan-3.0", "global:wan-3.0",
+                "custom-model-happywan", "global:custom-model-happywan",
+                "custom-model-happywan-prime", "global:custom-model-happywan-prime",
+                "seedance-2.5", "global:seedance-2.5", "pixverse-video-v7-f", "global:pixverse-video-v7-f"]
 IMAGE_MODELS = ["hunyuan-image-alpha", "hunyuan-image-alpha-edit", "global:hy-image-3.5", "hy-image-3.5",
-                "hy-image-3.5-official", "nano-banana-3", "midjourney-v8.2", "gpt-image-2.6-sunburst-f"]
+                "hy-image-3.5-official", "global:hy-image-3.5-official", "nano-banana-3", "global:nano-banana-3",
+                "midjourney-v8.2", "global:midjourney-v8.2", "gpt-image-2.6-sunburst-f", "global:gpt-image-2.6-sunburst-f"]
 IMAGE_GENERATE_MODELS = [m for m in IMAGE_MODELS if m != "hunyuan-image-alpha-edit"]
 ALL_MODELS = VIDEO_MODELS + IMAGE_MODELS
 
@@ -87,7 +91,7 @@ def install_plugin(admin: str) -> None:
     for ch in channels.get("data", {}).get("items", []):
         if ch.get("type") == 61:
             request(f"/api/channel/{ch['id']}", "DELETE", token=admin)
-    request("/api/plugin/task/workbuddy-panel-video/versions/1.2.0", "DELETE", token=admin)
+    request("/api/plugin/task/workbuddy-panel-video/versions/1.2.1", "DELETE", token=admin)
     status, out = request("/api/plugin/task", "POST", {
         "source": source.decode("utf-8"), "source_sha256": sha,
         "remark": "panel miora e2e",
@@ -179,11 +183,41 @@ def multipart(fields: dict, files: list[tuple[str, str, bytes]]) -> tuple[bytes,
     return body, f"multipart/form-data; boundary={boundary}"
 
 
+def upstream_log() -> dict:
+    url = os.environ.get("WBMI_MOCKUP_URL", "http://127.0.0.1:18080") + "/__test/log"
+    with urllib.request.urlopen(url, timeout=10) as resp:
+        return json.load(resp)
+
+
+def assert_global_model_realms() -> None:
+    tasks = upstream_log()["tasks"].values()
+    global_models = [model for model in ALL_MODELS
+                     if model.startswith("global:") and model != "global:hy-image-3.5"]
+    global_tasks = [task for task in tasks if task.get("realm") == "global"]
+    for model in global_models:
+        bare = model.removeprefix("global:")
+        matches = [task for task in global_tasks if task.get("model") == bare]
+        assert matches, f"{model}: no global-realm upstream submission recorded"
+
+
+def assert_global_realm_for_new_tasks(model: str, known_task_ids: set[str]) -> None:
+    if not model.startswith("global:") or model == "global:hy-image-3.5":
+        return
+    bare = model.removeprefix("global:")
+    matches = [task for task_id, task in upstream_log()["tasks"].items()
+               if task_id not in known_task_ids and task.get("model") == bare]
+    assert matches, f"{model}: no new upstream submission recorded"
+    assert all(task.get("realm") == "global" for task in matches), \
+        f"{model}: selected a non-global account: {[task.get('realm') for task in matches]}"
+
+
 def run_matrix(api_key: str) -> list[dict]:
     results = []
     for model in VIDEO_MODELS:
+        known_task_ids = set(upstream_log()["tasks"])
         payload = {"model": model, "prompt": "a small bird on a leaf", "seconds": 4}
-        if model in ("global:minimax-h3", "minimax-video-h3", "kling-video-v3"):
+        if model in ("global:minimax-h3", "minimax-video-h3", "global:minimax-video-h3",
+                     "kling-video-v3", "global:kling-video-v3"):
             payload["resolution"] = "768P"
         else:
             payload["resolution"] = "720P"
@@ -198,6 +232,7 @@ def run_matrix(api_key: str) -> list[dict]:
         assert final["status"] == "completed", f"{model}: {final.get('status')} {final.get('error')}"
         assert final.get("usage", {}).get("credit") is not None, f"{model}: missing usage.credit"
         assert final.get("seconds"), f"{model}: missing seconds"
+        assert_global_realm_for_new_tasks(model, known_task_ids)
         status, content, _ = call(f"/v1/videos/{task['id']}/content", api_key)
         assert status == 200 and content[4:8] == b"ftyp", f"{model}: content failed {status} {content[:120]}"
         results.append({"model": model, "status": "ok", "credit": final["usage"]["credit"], "bytes": len(content)})
@@ -207,6 +242,7 @@ def run_matrix(api_key: str) -> list[dict]:
         assert status == 200 and content[4:8] == b"ftyp", f"{model}: artifact content failed {status}"
 
     for model in IMAGE_GENERATE_MODELS:
+        known_task_ids = set(upstream_log()["tasks"])
         payload = {"model": model, "prompt": "a small bird on a leaf"}
         if model == "nano-banana-3":
             payload["resolution"] = "2K"
@@ -217,6 +253,7 @@ def run_matrix(api_key: str) -> list[dict]:
         assert data.get("created") is not None, f"{model}: created missing"
         item = data["data"][0]
         assert item.get("url") or item.get("b64_json"), f"{model}: no image payload"
+        assert_global_realm_for_new_tasks(model, known_task_ids)
         results.append({"model": model, "status": "ok", "size": data.get("size")})
 
     # b64_json response format
@@ -312,7 +349,7 @@ def main() -> int:
         channel_id = create_channel(admin)
         disable_ssrf_for_isolated(admin)
         api_key = client_api_key(admin)
-        print(json.dumps({"channel_id": channel_id, "plugin": "workbuddy-panel-video@1.2.0 installed"}, ensure_ascii=False))
+        print(json.dumps({"channel_id": channel_id, "plugin": "workbuddy-panel-video@1.2.1 installed"}, ensure_ascii=False))
     else:
         # Reuse the existing client token from the isolated SQLite DB directly
         # (read-only access; this is our own isolated instance).
@@ -321,6 +358,8 @@ def main() -> int:
         api_key = con.execute("SELECT key FROM tokens WHERE name = 'wbmi-e2e-client' LIMIT 1").fetchone()[0]
         con.close()
     results = run_matrix(api_key)
+    assert_global_model_realms()
+    results.append({"case": "global_realm_routing", "status": "ok"})
     print(json.dumps({"all_pass": True, "results": results}, ensure_ascii=False, indent=2))
     return 0
 

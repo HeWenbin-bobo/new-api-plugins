@@ -5,13 +5,20 @@ const RESOLUTION_SET = new Set(USAGE_RESOLUTIONS);
 
 const VIDEO_MODELS = [
   "minimax-video-h3",
+  "global:minimax-video-h3",
   "kling-video-v3",
+  "global:kling-video-v3",
   "global:minimax-h3",
   "wan-3.0",
+  "global:wan-3.0",
   "custom-model-happywan",
+  "global:custom-model-happywan",
   "custom-model-happywan-prime",
+  "global:custom-model-happywan-prime",
   "seedance-2.5",
+  "global:seedance-2.5",
   "pixverse-video-v7-f",
+  "global:pixverse-video-v7-f",
 ];
 
 const IMAGE_MODELS = [
@@ -20,9 +27,13 @@ const IMAGE_MODELS = [
   "global:hy-image-3.5",
   "hy-image-3.5",
   "hy-image-3.5-official",
+  "global:hy-image-3.5-official",
   "nano-banana-3",
+  "global:nano-banana-3",
   "midjourney-v8.2",
+  "global:midjourney-v8.2",
   "gpt-image-2.6-sunburst-f",
+  "global:gpt-image-2.6-sunburst-f",
 ];
 
 const LEGACY_CN_MODELS = new Set([
@@ -54,7 +65,7 @@ export const meta = {
     en: "Video and image generation through a workbuddy2api-panel gateway, including miora models",
     zh: "通过 workbuddy2api-panel 网关生成视频和图片（含 miora 模型）",
   },
-  version: "1.2.0",
+  version: "1.2.1",
   author: { name: "Local" },
   baseUrl: "http://127.0.0.1:7863",
   allowedHosts: [
