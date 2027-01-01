@@ -1,6 +1,6 @@
 # Isolated Panel / New API E2E Harness
 
-本目录是 `video_wb2api_panel_newapi` 的可复现隔离测试源码，不是客户端发布内容。客户端 ZIP 只包含 `README.md`、`CHANGELOG.md`、`package.json`、`plugin.js`、`tests/plugin.test.js`、`evals/plugin_fixture.json`；本目录不进入该 ZIP。
+本目录提供**按 run 隔离并固定 Panel 源码 revision 与 New API 镜像身份**的隔离测试源码（不是泛化意义上的完全确定性环境），不进入客户端发布内容。客户端 ZIP 只包含 `README.md`、`CHANGELOG.md`、`package.json`、`plugin.js`、`tests/plugin.test.js`、`evals/plugin_fixture.json`；本目录不进入该 ZIP。注意 `wb-gonode:1.26` 构建镜像仍按标签引用，本轮实际解析 digest 为 `sha256:cbb73c14ef23d033dd596120e379ca350a6144a81e4da87314e149c4c707226e`；编译结果通过 `.provenance` 绑定源码 revision 与固定构建命令，但不宣称构建镜像本身或第三方依赖不可变。
 
 ## 文件职责
 
