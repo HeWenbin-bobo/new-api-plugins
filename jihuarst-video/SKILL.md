@@ -10,7 +10,7 @@ description: Use when 用户要求使用 jihuarst 或 wb2api Panel 生成视频�
 | 网关 | 默认模型链 | 提交协议要点 |
 |---|---|---|
 | Jihuarst（原有默认） | `minimax-video-h3` → `kling-video-v3` | `seconds` 为字符串；`-r` 映射 `input_reference` |
-| wb2api Panel | `minimax-h3` → `minimax-video-h3` → `kling-video-v3` → `wan-3.0` → `custom-model-happywan` → `custom-model-happywan-prime` → `seedance-2.5` → `pixverse-video-v7-f` | `seconds` 为正整数 JSON number；`-r` 映射 `image`；支持尾帧和参考素材 |
+| wb2api Panel | `global:minimax-h3` → `minimax-h3` → `minimax-video-h3` → `kling-video-v3` → `global:wan-3.0` → `wan-3.0` → `global:custom-model-happywan` → `custom-model-happywan` → `global:custom-model-happywan-prime` → `custom-model-happywan-prime` → `global:seedance-2.5` → `seedance-2.5` → `global:pixverse-video-v7-f` → `pixverse-video-v7-f` | `seconds` 为正整数 JSON number；`-r` 映射 `image`；支持尾帧和参考素材 |
 
 | 模式 | 触发条件 | 提交端点 | 轮询端点 |
 |---|---|---|---|
@@ -61,7 +61,7 @@ python scripts/generate.py "城市夜景延时" --json -o out.mp4
 
 `--gateway {auto,jihuarst,panel}` 默认 `auto`：URL 端口为 `7863`，或主机名包含 `panel` / `wb2api`（不区分大小写）时使用 Panel；其他地址使用 Jihuarst。显式 `--gateway` 覆盖检测。多个 `base_urls` 的程序化调用会分别识别每个 URL。
 
-`--model` 接受不含空白或控制字符的非空模型 ID，不再限于脚本内静态清单；因此 Panel 后续 `capabilities` 中出现的新模型无需改脚本即可使用。显式 `--model` 只尝试该模型，不进行跨模型回退。
+`--model` 接受不含空白或控制字符的非空模型 ID，不再限于脚本内静态清单；因此 Panel 后续 `capabilities` 中出现的新模型无需改脚本即可使用。显式 `--model` 只尝试该模型，不进行跨模型回退。默认链对 miora 模型先试 `global:` 再试裸 ID；**裸 ID 不保证国际路由**，Panel 按当时账号 `capabilities` 选号，没有匹配 global 账号时仍可能选择 CN。
 
 Panel 的模型前缀原样透传，不在 Skill 中自动添加 `cn:`：
 
@@ -123,7 +123,7 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 
 ## 强制回退顺序
 
-**URL 优先，模型其次。** Jihuarst 默认仍是在当前 URL 上依次尝试 `minimax-video-h3` → `kling-video-v3`，均失败后切换到下一 URL；Panel 默认按上表的 8 模型链执行。日志的 `尝试 N/总数` 按每个 URL 的实际协议链计算。
+**URL 优先，模型其次。** Jihuarst 默认仍是在当前 URL 上依次尝试 `minimax-video-h3` → `kling-video-v3`，均失败后切换到下一 URL；Panel 默认按上表的 14 模型链执行。日志的 `尝试 N/总数` 按每个 URL 的实际协议链计算。
 
 | 尝试 | Base URL | 模型顺序 |
 |---|---|---|
@@ -131,7 +131,7 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 | 3–4 | `https://gz-api.jihuarst.top:8443` | 同上 |
 | 5–6 | `https://api.jihuarst.top` | 同上 |
 | 7–8 | `https://sg-api.jihuarst.top` | 同上 |
-| 1–8（Panel 单 URL） | 显式 Panel 地址，如 `http://127.0.0.1:7863` | `minimax-h3` → `minimax-video-h3` → `kling-video-v3` → `wan-3.0` → `custom-model-happywan` → `custom-model-happywan-prime` → `seedance-2.5` → `pixverse-video-v7-f` |
+| 1–14（Panel 单 URL） | 显式 Panel 地址，如 `http://127.0.0.1:7863` | `global:minimax-h3` → `minimax-h3` → `minimax-video-h3` → `kling-video-v3` → `global:wan-3.0` → `wan-3.0` → `global:custom-model-happywan` → `custom-model-happywan` → `global:custom-model-happywan-prime` → `custom-model-happywan-prime` → `global:seedance-2.5` → `seedance-2.5` → `global:pixverse-video-v7-f` → `pixverse-video-v7-f` |
 
 指定 `--model` 或 `--base-url` 会缩小回退范围。提交成功且任务处于 `queued`、`pending`、`submitted`、`processing`、`in_progress` 或 `running` 时只轮询该任务，不会重复提交。`completed` / `succeeded` 才进入下载；上游明确返回 `failed`、`rejected`、`cancelled` 或 `lost` 时回退到下一组合。Panel 在 HTTP 200 查询体中返回 `status:"failed"`，也会按终态失败处理；错误信息会附上经过 URL 清理、key 脱敏且最多 200 字符的 `error.message` / `reason`。取得任务 ID 后，未知或空状态、等待超时、网络、HTTP 或响应解析错误均保留该任务 ID 并终止，不创建另一任务。
 
@@ -148,7 +148,7 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 
 **私网信任边界：** 只有用户显式传入 `--base-url` 时，CLI 才启用 `allow_private_base`，允许该 API 地址及同源下载解析到回环/私网 IP，仍不使用系统代理。默认 `BASE_URLS` 链保持公网 IP 限制。即使启用私网 API，跨源 COS 或其他下载 URL 仍必须使用公网 IP，不继承私网许可；跨源 COS 下载永不携带网关 key。
 
-> **费用提醒：** 提交前失败或上游明确报告任务终态失败后的回退可能创建多个上游任务并产生多次费用。取得任务 ID 后的非终态轮询异常会保留任务 ID 并终止；任务完成后的下载失败只尝试同一任务的候选地址，不会再创建任务。Jihuarst 默认最多 8 个组合，Panel 单 URL 默认也最多 8 个组合；混合多 URL 时总数为各 URL 模型数之和。这是回退上限，不是固定任务数或价格。实际计费规则未通过本 Skill 验证，付费运行前应确认网关价格并尽量用单个 `--model` / `--base-url` 做最小验证。
+> **费用提醒：** 默认链可能依次提交多个可计费 URL/模型组合。提交前失败或上游明确报告任务终态失败后的回退可能创建多个上游任务并产生多次费用。取得任务 ID 后的非终态轮询异常会保留任务 ID 并终止；任务完成后的下载失败只尝试同一任务的候选地址，不会再创建任务。Jihuarst 默认最多 8 个组合，Panel 单 URL 默认最多 14 个组合；混合多 URL 时总数为各 URL 模型数之和。这是回退上限，不是固定任务数或价格。实际计费规则未通过本 Skill 验证；**真实或成本敏感的调用必须显式使用 `--model`（必要时再加 `--base-url`）固定单个候选**，付费运行前应确认网关价格并做最小验证。
 
 > **明文入口警告：** Jihuarst 首选地址 `http://222.211.75.198:3000` 使用 HTTP 明文连接，key、提示词和参考图在该链路上不加密。公网或不可信网络中请用 `--base-url https://api.jihuarst.top`（或其他 HTTPS 入口）跳过它。本地 Panel 的 `http://127.0.0.1:7863` 仅适合本机或受信网络。
 

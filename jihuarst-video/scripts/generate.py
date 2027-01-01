@@ -32,14 +32,11 @@ BASE_URLS = [
 ]
 MODELS = ["minimax-video-h3", "kling-video-v3"]
 PANEL_MODELS = [
-    "minimax-h3",
-    "minimax-video-h3",
-    "kling-video-v3",
-    "wan-3.0",
-    "custom-model-happywan",
-    "custom-model-happywan-prime",
-    "seedance-2.5",
-    "pixverse-video-v7-f",
+    "global:minimax-h3", "minimax-h3", "minimax-video-h3", "kling-video-v3",
+    "global:wan-3.0", "wan-3.0", "global:custom-model-happywan",
+    "custom-model-happywan", "global:custom-model-happywan-prime",
+    "custom-model-happywan-prime", "global:seedance-2.5", "seedance-2.5",
+    "global:pixverse-video-v7-f", "pixverse-video-v7-f",
 ]
 MIORA_VIDEO_MODELS = [
     "minimax-h3",

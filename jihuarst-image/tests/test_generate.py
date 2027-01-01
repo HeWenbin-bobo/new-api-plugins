@@ -1446,6 +1446,29 @@ class PanelGatewayTests(GenerateTests):
             with self.subTest(model=model):
                 self.assertFalse(self.module.is_known_legacy_image_model(model))
 
+    def test_panel_default_chains_include_global_candidates(self) -> None:
+        expected_generation = [
+            "global:hy-image-3.5-official", "hy-image-3.5-official", "hy-image-3.5",
+            "global:nano-banana-3", "nano-banana-3", "global:midjourney-v8.2",
+            "midjourney-v8.2", "global:gpt-image-2.6-sunburst-f",
+            "gpt-image-2.6-sunburst-f", "hunyuan-image-alpha",
+        ]
+        self.assertEqual(expected_generation, self.module.PANEL_MODELS)
+        self.assertNotIn("global:hy-image-3.5", self.module.PANEL_MODELS)
+        self.assertEqual([
+            "global:hy-image-3.5-official", "hy-image-3.5-official", "hy-image-3.5",
+            "global:nano-banana-3", "nano-banana-3", "global:gpt-image-2.6-sunburst-f",
+            "gpt-image-2.6-sunburst-f", "hunyuan-image-alpha-edit",
+        ], self.module.PANEL_EDIT_MODELS)
+        for model in (
+            "global:hy-image-3.5-official",
+            "global:nano-banana-3", "global:midjourney-v8.2",
+            "global:gpt-image-2.6-sunburst-f",
+        ):
+            with self.subTest(model=model):
+                self.assertFalse(self.module.is_known_legacy_image_model(model))
+        self.assertTrue(self.module.is_known_legacy_image_model("global:hy-image-3.5"))
+
     def test_panel_default_generation_chain(self) -> None:
         with self.panel_api([500]) as (server, url):
             with self.assertRaises(RuntimeError):

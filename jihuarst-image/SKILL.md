@@ -141,9 +141,9 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 
 不要在日志、回复或命令参数中显示 key。脚本始终从自身上一级的 `config.json` 读取，因此复制整个技能目录即可使用。除首选的 HTTP 入口外，其余默认回退地址均使用 HTTPS。
 
-## Panel 模型与参数规则（2026-12-31 契约支持）
+## Panel 模型与参数规则（2027-01-01 默认链更新）
 
-Panel 模型 ID **原样发送**：`cn:`/`global:`/`miora:` 前缀保持不变，裸名由 Panel 自行选择渠道；本 Skill 不自动补 `cn:`。
+Panel 模型 ID **原样发送**：`cn:`/`global:`/`miora:` 前缀保持不变，裸名由 Panel 按当时账号 `capabilities` 自行选择渠道；本 Skill 不自动补 `cn:`。显式 `--model` 只尝试该模型。默认链对多数 miora 模型先试 `global:` 再试裸 ID；**裸 ID 不保证国际路由**，没有匹配 global 账号时仍可能选择 CN。
 
 | 类别 | 模型 ID | 说明 |
 |---|---|---|
@@ -152,10 +152,11 @@ Panel 模型 ID **原样发送**：`cn:`/`global:`/`miora:` 前缀保持不变�
 | 视频（非本 Skill） | `minimax-h3` | miora 视频模型，不是图片模型，勿与旧版 `minimax-video-h3` 混淆 |
 
 默认 Panel 回退链：
-- generations：`hy-image-3.5-official` → `hy-image-3.5` → `nano-banana-3` → `midjourney-v8.2` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha`
-- edits（无 mask）：`hy-image-3.5-official` → `hy-image-3.5` → `nano-banana-3` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha-edit`
+- generations：`global:hy-image-3.5-official` → `hy-image-3.5-official` → `hy-image-3.5` → `global:nano-banana-3` → `nano-banana-3` → `global:midjourney-v8.2` → `midjourney-v8.2` → `global:gpt-image-2.6-sunburst-f` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha`
+- edits（无 mask）：`global:hy-image-3.5-official` → `hy-image-3.5-official` → `hy-image-3.5` → `global:nano-banana-3` → `nano-banana-3` → `global:gpt-image-2.6-sunburst-f` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha-edit`
 - edits（带 mask）：仅 `hunyuan-image-alpha-edit`
-- `global:hy-image-3.5` 不进入默认链，需显式 `--model` 指定。
+- `global:hy-image-3.5` 不进入默认链，需显式 `--model` 指定；它保留现有 legacy 路由例外。
+- **费用提醒：** 默认链可能依次提交多个可计费 URL/模型组合；即使已生成产物，后续交付失败也会继续回退。实际或成本敏感的调用必须显式使用 `--model`（必要时再加 `--base-url`）固定单个候选。
 
 Panel 参数规则：
 
