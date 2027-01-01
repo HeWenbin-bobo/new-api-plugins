@@ -30,8 +30,9 @@ unified-web-mcp/unified-web-mcp-package/*
 *.log
 *.tsbuildinfo
 
-# Local reference documents supplied for development only.
+# Local reference documents and real credentials supplied for development only.
 /可乐生图_API接口参数说明.docx
+/wb-accounts-export.zip
 
 # Local editor and agent state
 .omc/
