@@ -75,6 +75,15 @@ Panel 的模型前缀原样透传，不在 Skill 中自动添加 `cn:`：
 | `pixverse-video-v7-f` | miora；3–60 秒；`-f` 促销目前免费，但不保证永久免费 |
 | `cn:MODEL` / `global:MODEL` / `miora:...` | 按前缀选择 CN、国际或强制 miora 通道，原样发送 |
 
+国际版显式选择（固定单模型，不触发默认回退）：
+
+```bash
+python scripts/generate.py "城市夜景" --base-url http://127.0.0.1:7863 --model global:minimax-h3 --seconds 4 --resolution 768P -o paid.mp4
+python scripts/generate.py "绿叶上的小鸟轻轻移动" --base-url http://127.0.0.1:7863 --model global:pixverse-video-v7-f --seconds 3 --resolution 480P -o free.mp4
+```
+
+国际版 miora ID 为 `global:minimax-h3`、`global:wan-3.0`、`global:custom-model-happywan`、`global:custom-model-happywan-prime`、`global:seedance-2.5`、`global:pixverse-video-v7-f`；促销 `-f` 是否免费以当次 `actual_credit` 为准。
+
 以上 miora 模型和参数范围来自上游 2026-12-30 的实测 `capabilities` 报告；每个账号的 catalog 会动态变化，不是永久固定保证。实际可用模型、分辨率、时长和计费以目标 Panel 当时的 `capabilities` 与响应为准。
 
 ## 参数

@@ -151,6 +151,15 @@ Panel 模型 ID **原样发送**：`cn:`/`global:`/`miora:` 前缀保持不变�
 | miora（实测目录，2026-12-30 intl `capabilities`） | `hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f`；CN 示例 `hy-image-3.5` | 目录随账号 `capabilities` 动态变化，不保证长期固定 |
 | 视频（非本 Skill） | `minimax-h3` | miora 视频模型，不是图片模型，勿与旧版 `minimax-video-h3` 混淆 |
 
+国际版显式选择（各一次、不会扩展为其它模型）：
+
+```bash
+python scripts/generate.py "一只站在绿叶上的小鸟" --base-url http://127.0.0.1:7863 --gateway panel --model global:hy-image-3.5-official -o official.png
+python scripts/generate.py "一只站在绿叶上的小鸟" --base-url http://127.0.0.1:7863 --gateway panel --model global:gpt-image-2.6-sunburst-f -o free.png
+```
+
+国际版 miora ID 为 `global:hy-image-3.5-official`、`global:nano-banana-3`、`global:midjourney-v8.2`、`global:gpt-image-2.6-sunburst-f`；`global:hy-image-3.5` 是独立的 legacy 国际版模型。
+
 默认 Panel 回退链：
 - generations：`global:hy-image-3.5-official` → `hy-image-3.5-official` → `hy-image-3.5` → `global:nano-banana-3` → `nano-banana-3` → `global:midjourney-v8.2` → `midjourney-v8.2` → `global:gpt-image-2.6-sunburst-f` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha`
 - edits（无 mask）：`global:hy-image-3.5-official` → `hy-image-3.5-official` → `hy-image-3.5` → `global:nano-banana-3` → `nano-banana-3` → `global:gpt-image-2.6-sunburst-f` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha-edit`
