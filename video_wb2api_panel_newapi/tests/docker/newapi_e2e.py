@@ -11,7 +11,6 @@ import argparse
 import hashlib
 import json
 import os
-import sqlite3
 import struct
 import time
 import urllib.error
@@ -115,18 +114,19 @@ def create_channel(admin: str) -> int:
 
 
 def client_api_key(admin: str) -> str:
-    status, out = request("/api/token/", "POST", {
-        "name": "wbmi-e2e-client", "group": "default",
-        "unlimited_quota": True, "remain_quota": 100000000, "expired_time": -1,
-    }, admin)
-    assert out.get("success"), f"token create failed: {out}"
     status, toks = request("/api/token/?p=1&size=50", token=admin)
+    assert status == 200, f"token list failed: {toks}"
     for tok in toks["data"]["items"]:
         if tok.get("name") == "wbmi-e2e-client":
             status, key = request(f"/api/token/{tok['id']}/key", "POST", token=admin)
             assert key.get("data", {}).get("key"), f"no key: {key}"
             return key["data"]["key"]
-    raise AssertionError("client token not found")
+    status, out = request("/api/token/", "POST", {
+        "name": "wbmi-e2e-client", "group": "default",
+        "unlimited_quota": True, "remain_quota": 100000000, "expired_time": -1,
+    }, admin)
+    assert out.get("success"), f"token create failed: {out}"
+    return client_api_key(admin)
 
 
 def disable_ssrf_for_isolated(admin: str) -> None:
@@ -191,8 +191,7 @@ def upstream_log() -> dict:
 
 def assert_global_model_realms() -> None:
     tasks = upstream_log()["tasks"].values()
-    global_models = [model for model in ALL_MODELS
-                     if model.startswith("global:") and model != "global:hy-image-3.5"]
+    global_models = [model for model in ALL_MODELS if model.startswith("global:")]
     global_tasks = [task for task in tasks if task.get("realm") == "global"]
     for model in global_models:
         bare = model.removeprefix("global:")
@@ -201,7 +200,7 @@ def assert_global_model_realms() -> None:
 
 
 def assert_global_realm_for_new_tasks(model: str, known_task_ids: set[str]) -> None:
-    if not model.startswith("global:") or model == "global:hy-image-3.5":
+    if not model.startswith("global:"):
         return
     bare = model.removeprefix("global:")
     matches = [task for task_id, task in upstream_log()["tasks"].items()
@@ -351,12 +350,9 @@ def main() -> int:
         api_key = client_api_key(admin)
         print(json.dumps({"channel_id": channel_id, "plugin": "workbuddy-panel-video@1.2.1 installed"}, ensure_ascii=False))
     else:
-        # Reuse the existing client token from the isolated SQLite DB directly
-        # (read-only access; this is our own isolated instance).
-        db = os.environ["WBMI_NEWAPI_DB"]
-        con = sqlite3.connect(db)
-        api_key = con.execute("SELECT key FROM tokens WHERE name = 'wbmi-e2e-client' LIMIT 1").fetchone()[0]
-        con.close()
+        # Re-read the test-only token through the management API. Do not open
+        # the run's SQLite from the Windows host or print credential values.
+        api_key = client_api_key(admin_token())
     results = run_matrix(api_key)
     assert_global_model_realms()
     results.append({"case": "global_realm_routing", "status": "ok"})

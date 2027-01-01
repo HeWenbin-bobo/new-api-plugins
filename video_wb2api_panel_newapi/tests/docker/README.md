@@ -18,24 +18,34 @@
 
 ## 运行
 
-从仓库根目录执行；需要 Docker、OpenSSL 和本地 `wb-gonode:1.26`、`python:3.10-slim-bookworm` 镜像。上游源码固定在 `F:\Claude\_upstream_refs\wb2api-panel-latest`，编译产物位于 `F:\Claude\_upstream_refs\bin\wb2api`。
+从仓库根目录执行；需要 Docker、OpenSSL 和本地 `wb-gonode:1.26`、`python:3.10-slim-bookworm` 镜像。上游源码固定在 `F:\Claude\_upstream_refs\wb2api-panel-latest`（本轮 E2E 为 `f0cf9e2`），编译产物位于 `F:\Claude\_upstream_refs\bin\wb2api`。只读参考检出可能更新，但不要因此替换已验证的编译基线。
 
 ```bash
 export PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8
 export WBMI_E2E_RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
-python video_wb2api_panel_newapi/tests/docker/e2e_env.py start
+info="$(python video_wb2api_panel_newapi/tests/docker/e2e_env.py start)"
+ca="$(python -I -c 'import json,sys; print(json.load(sys.stdin)["ca_cert"])' <<< "$info")"
+python -I -c 'import sys; sys.path.insert(0, "video_wb2api_panel_newapi/tests/docker"); import e2e_env; print(e2e_env.start_newapi(sys.argv[1]))' "$ca"
 
-# 返回的 panel_container 是内部主机名；panel_internal_url 可直接给 Skill 容器使用。
-# newapi_db 是这次运行专属的 SQLite 路径。
-
-# 启动 New API 并安装插件/渠道后跑全模型矩阵：
+# 等待 /api/status 可用；初始化插件、渠道和测试 token：
 python video_wb2api_panel_newapi/tests/docker/newapi_e2e.py
+
+# 全矩阵前若需补充测试配额，先停该 run 的 New API，再只改其 volume 内 SQLite：
+python -I -c 'import sys; sys.path.insert(0, "video_wb2api_panel_newapi/tests/docker"); import e2e_env; e2e_env.set_newapi_test_quota()'
+# 等待 New API 再次可用后运行（管理 API 重新取得 token，不读宿主机 SQLite）：
+python video_wb2api_panel_newapi/tests/docker/newapi_e2e.py --skip-bootstrap
 ```
 
 Skill 场景在独立 Docker 容器中运行，挂载生产脚本副本、临时 fake `config.json`、CA 证书和输出目录，并传入本次 `panel_container`/`panel_internal_url`，不要写死 `wbmi-panel`。
 
+矩阵要求：
+- 使用足够的**合成测试配额**覆盖主模型及 multipart、b64_json、Range 等附加场景；不要通过放宽断言掩盖 403。
+- `newapi_volume` 是 run 专属 Docker volume。`stop` 只删除本 run 的容器、网络和该 volume；不要在 Windows 宿主机直接读写挂载 SQLite。
+- 每个 `global:` 模型都必须检查**本次新增上游任务**的 `realm=global`。Panel 出站会剥离 realm 前缀，不能只按裸模型名聚合，否则会把同名 CN 任务混入国际版断言。
+- 全程 `set -e`；读取最终 Python 汇总与退出码。后置日志/清理命令绝不能掩盖矩阵失败。
+
 ```bash
-# 停止只删除本次 run 的容器和网络：
+# 停止只删除本次 run 的容器、网络和专属 volume：
 python video_wb2api_panel_newapi/tests/docker/e2e_env.py stop
 ```
 

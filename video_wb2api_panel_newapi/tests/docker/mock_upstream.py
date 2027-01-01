@@ -310,6 +310,10 @@ class Handler(BaseHTTPRequestHandler):
                 "n": body.get("n"),
             }
             with _lock:
+                # Synchronous legacy images have no upstream task ID. Preserve a
+                # synthetic log identity without prompt, image bytes or credentials.
+                tid = "legacy-image-" + uuid.uuid4().hex[:16]
+                tasks[tid] = {"model": model, "realm": self._realm(), "legacy": True}
                 requests_log.append({"method": "legacy_image_request", "request": legacy_request, "time": time.time()})
             return self._send_json({"code": 0, "msg": "OK", "data": _legacy_image_response(model, prompt)})
         if path == "/v2/videos/generations":
