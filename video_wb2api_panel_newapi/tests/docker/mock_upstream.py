@@ -101,6 +101,21 @@ def _model_spec(mid: str, kind: str) -> dict:
                 "supportsWatermark": True,
                 "watermarkFootnoteValues": {"enable": "1", "disable": "0"},
             }
+        elif mid in ("hy-image-3.5-preview", "kling-image-v4", "minimax-image-h3", "minimax-image-h3-highspeed"):
+            caps = {
+                "supportedTools": ["text_to_image", "edit_image"],
+                "allowedResolutions": {
+                    "hy-image-3.5-preview": ["1K", "1.5K", "2K"],
+                    "kling-image-v4": ["2K", "4K", "8K"],
+                    "minimax-image-h3": ["1K", "2K", "4K"],
+                    "minimax-image-h3-highspeed": ["1K", "2K", "4K"],
+                }[mid],
+                "defaultResolution": "1.5K" if mid == "hy-image-3.5-preview" else "2K",
+                "maxReferenceImages": 10,
+                "supportsAsyncSubmit": False,
+                "supportsWatermark": True,
+                "watermarkFootnoteValues": {"enable": "1", "disable": "0"},
+            }
         else:  # gpt-image-2.6-sunburst-f
             caps = {
                 "supportedTools": ["text_to_image", "edit_image"],
@@ -120,6 +135,12 @@ def _model_spec(mid: str, kind: str) -> dict:
             "custom-model-happywan-prime": {"res": ["480P", "720P", "1080P"], "def_res": "720P", "sec": (2, 45)},
             "seedance-2.5": {"res": ["480P", "720P", "1080P"], "def_res": "720P", "sec": (4, 30)},
             "pixverse-video-v7-f": {"res": ["480P", "720P", "1080P", "2K"], "def_res": "720P", "sec": (3, 60)},
+            "kling-video-v4": {"res": ["720P", "1080P"], "def_res": "720P", "sec": (3, 30)},
+            "kling-video-v4-flash": {"res": ["720P"], "def_res": "720P", "sec": (3, 20)},
+            "kling-video-v4.5-preview": {"res": ["480P", "1080P"], "def_res": "1080P", "sec": (3, 45)},
+            "minimax-video-h3-highspeed": {"res": ["480P", "768P"], "def_res": "768P", "sec": (4, 15)},
+            "minimax-video-h3-lite": {"res": ["480P", "768P"], "def_res": "768P", "sec": (4, 15)},
+            "pixverse-video-v7": {"res": ["480P", "720P", "1080P", "2K"], "def_res": "720P", "sec": (3, 60)},
         }
         r = ranges[mid]
         caps = {
@@ -147,10 +168,18 @@ def _capabilities(realm: str) -> dict:
     if realm == "global":
         image_models = ["hy-image-3.5-official", "nano-banana-3", "midjourney-v8.2", "gpt-image-2.6-sunburst-f"]
         image_default = "hy-image-3.5-official"
+        video_models = ["minimax-h3", "wan-3.0", "custom-model-happywan", "custom-model-happywan-prime", "seedance-2.5", "pixverse-video-v7-f"]
     else:
-        image_models = ["hy-image-3.5", "nano-banana-3", "midjourney-v8.2", "gpt-image-2.6-sunburst-f"]
+        image_models = [
+            "hy-image-3.5", "hy-image-3.5-preview", "kling-image-v4",
+            "minimax-image-h3", "minimax-image-h3-highspeed",
+        ]
         image_default = "hy-image-3.5"
-    video_models = ["minimax-h3", "wan-3.0", "custom-model-happywan", "custom-model-happywan-prime", "seedance-2.5", "pixverse-video-v7-f"]
+        video_models = [
+            "minimax-h3", "custom-model-happywan", "custom-model-happywan-prime",
+            "minimax-video-h3-lite", "minimax-video-h3-highspeed",
+            "kling-video-v4", "kling-video-v4-flash", "kling-video-v4.5-preview", "pixverse-video-v7",
+        ]
     return {
         "code": 0,
         "data": {

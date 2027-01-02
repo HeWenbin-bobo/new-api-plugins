@@ -33,10 +33,13 @@ VIDEO_MODELS = ["minimax-video-h3", "global:minimax-video-h3", "kling-video-v3",
                 "global:minimax-h3", "wan-3.0", "global:wan-3.0",
                 "custom-model-happywan", "global:custom-model-happywan",
                 "custom-model-happywan-prime", "global:custom-model-happywan-prime",
-                "seedance-2.5", "global:seedance-2.5", "pixverse-video-v7-f", "global:pixverse-video-v7-f"]
+                "seedance-2.5", "global:seedance-2.5", "pixverse-video-v7-f", "global:pixverse-video-v7-f",
+                "cn:kling-video-v4", "cn:kling-video-v4-flash", "cn:kling-video-v4.5-preview",
+                "cn:minimax-video-h3-highspeed", "cn:minimax-video-h3-lite", "cn:pixverse-video-v7"]
 IMAGE_MODELS = ["hunyuan-image-alpha", "hunyuan-image-alpha-edit", "global:hy-image-3.5", "hy-image-3.5",
                 "hy-image-3.5-official", "global:hy-image-3.5-official", "nano-banana-3", "global:nano-banana-3",
-                "midjourney-v8.2", "global:midjourney-v8.2", "gpt-image-2.6-sunburst-f", "global:gpt-image-2.6-sunburst-f"]
+                "midjourney-v8.2", "global:midjourney-v8.2", "gpt-image-2.6-sunburst-f", "global:gpt-image-2.6-sunburst-f",
+                "cn:hy-image-3.5-preview", "cn:kling-image-v4", "cn:minimax-image-h3", "cn:minimax-image-h3-highspeed"]
 IMAGE_GENERATE_MODELS = [m for m in IMAGE_MODELS if m != "hunyuan-image-alpha-edit"]
 ALL_MODELS = VIDEO_MODELS + IMAGE_MODELS
 
@@ -95,6 +98,7 @@ def install_plugin(admin: str) -> None:
         if ch.get("type") == 61:
             request(f"/api/channel/{ch['id']}", "DELETE", token=admin)
     request("/api/plugin/task/workbuddy-panel-video/versions/1.2.1", "DELETE", token=admin)
+    request("/api/plugin/task/workbuddy-panel-video/versions/1.3.0", "DELETE", token=admin)
     status, out = request("/api/plugin/task", "POST", {
         "source": source.decode("utf-8"), "source_sha256": sha,
         "remark": "panel miora e2e",
@@ -195,38 +199,47 @@ def upstream_log() -> dict:
 
 def assert_global_model_realms() -> None:
     tasks = upstream_log()["tasks"].values()
-    global_models = [model for model in ALL_MODELS if model.startswith("global:")]
     global_tasks = [task for task in tasks if task.get("realm") == "global"]
-    for model in global_models:
+    for model in ALL_MODELS:
+        if not model.startswith("global:"):
+            continue
         bare = model.removeprefix("global:")
-        matches = [task for task in global_tasks if task.get("model") == bare]
-        assert matches, f"{model}: no global-realm upstream submission recorded"
+        assert any(task.get("model") == bare for task in global_tasks), f"{model}: no global-realm upstream task recorded"
 
 
 def assert_global_realm_for_new_tasks(model: str, known_task_ids: set[str]) -> None:
-    if not model.startswith("global:"):
+    if model.startswith("global:"):
+        bare, expected = model.removeprefix("global:"), "global"
+    elif model.startswith("cn:") and model != "cn:hunyuan-image-alpha-edit":
+        bare, expected = model.removeprefix("cn:"), "cn"
+    else:
         return
-    bare = model.removeprefix("global:")
     matches = [task for task_id, task in upstream_log()["tasks"].items()
                if task_id not in known_task_ids and task.get("model") == bare]
     assert matches, f"{model}: no new upstream submission recorded"
-    assert all(task.get("realm") == "global" for task in matches), \
-        f"{model}: selected a non-global account: {[task.get('realm') for task in matches]}"
+    assert all(task.get("realm") == expected for task in matches), \
+        f"{model}: selected a non-{expected} account: {[task.get('realm') for task in matches]}"
+
+
+VIDEO_RESOLUTION = {
+    "minimax-video-h3": "768P", "minimax-h3": "768P", "kling-video-v3": "768P",
+    "minimax-video-h3-lite": "768P", "minimax-video-h3-highspeed": "768P",
+    "kling-video-v4": "720P", "kling-video-v4-flash": "720P", "kling-video-v4.5-preview": "1080P",
+    "wan-3.0": "720P", "custom-model-happywan": "720P", "custom-model-happywan-prime": "720P",
+    "seedance-2.5": "720P", "pixverse-video-v7-f": "480P", "pixverse-video-v7": "480P",
+}
 
 
 def run_matrix(api_key: str) -> list[dict]:
     results = []
     for model in VIDEO_MODELS:
         known_task_ids = set(upstream_log()["tasks"])
-        payload = {"model": model, "prompt": "a small bird on a leaf", "seconds": 4}
-        if model in ("global:minimax-h3", "minimax-video-h3", "global:minimax-video-h3",
-                     "kling-video-v3", "global:kling-video-v3"):
-            payload["resolution"] = "768P"
-        else:
-            payload["resolution"] = "720P"
-        if model == "pixverse-video-v7-f":
-            payload["seconds"] = 3
-            payload["resolution"] = "480P"
+        bare = model.removeprefix("global:").removeprefix("cn:")
+        payload = {
+            "model": model, "prompt": "a small bird on a leaf",
+            "seconds": 3 if bare.startswith(("kling-video", "pixverse")) or bare == "wan-3.0" else 4,
+            "resolution": VIDEO_RESOLUTION[bare],
+        }
         status, body, _ = call("/v1/videos", api_key, payload)
         assert status == 200, f"{model}: submit failed {status} {body[:200]}"
         task = json.loads(body)
@@ -352,7 +365,7 @@ def main() -> int:
         channel_id = create_channel(admin)
         disable_ssrf_for_isolated(admin)
         api_key = client_api_key(admin)
-        print(json.dumps({"channel_id": channel_id, "plugin": "workbuddy-panel-video@1.2.1 installed"}, ensure_ascii=False))
+        print(json.dumps({"channel_id": channel_id, "plugin": "workbuddy-panel-video@1.3.0 installed"}, ensure_ascii=False))
     else:
         # Re-read the test-only token through the management API. Do not open
         # the run's SQLite from the Windows host or print credential values.
