@@ -28,18 +28,27 @@ const GLOBAL_VIDEO_MODELS = [
 const GLOBAL_IMAGE_MODELS = [
   'hy-image-3.5', 'hy-image-3.5-official', 'nano-banana-3', 'midjourney-v8.2', 'gpt-image-2.6-sunburst-f',
 ];
+const CN_NEW_VIDEO_MODELS = [
+  'kling-video-v4', 'kling-video-v4-flash', 'kling-video-v4.5-preview',
+  'minimax-video-h3-highspeed', 'minimax-video-h3-lite', 'pixverse-video-v7',
+].map((model) => `cn:${model}`);
+const CN_NEW_IMAGE_MODELS = [
+  'hy-image-3.5-preview', 'kling-image-v4', 'minimax-image-h3', 'minimax-image-h3-highspeed',
+].map((model) => `cn:${model}`);
 const VIDEO_MODELS = [
   'minimax-video-h3', 'global:minimax-video-h3', 'kling-video-v3', 'global:kling-video-v3',
   'global:minimax-h3', 'wan-3.0', 'global:wan-3.0',
   'custom-model-happywan', 'global:custom-model-happywan',
   'custom-model-happywan-prime', 'global:custom-model-happywan-prime',
   'seedance-2.5', 'global:seedance-2.5', 'pixverse-video-v7-f', 'global:pixverse-video-v7-f',
+  ...CN_NEW_VIDEO_MODELS,
 ];
 const IMAGE_MODELS = [
   'hunyuan-image-alpha', 'hunyuan-image-alpha-edit', 'global:hy-image-3.5', 'hy-image-3.5',
   'hy-image-3.5-official', 'global:hy-image-3.5-official', 'nano-banana-3', 'global:nano-banana-3',
   'midjourney-v8.2', 'global:midjourney-v8.2',
   'gpt-image-2.6-sunburst-f', 'global:gpt-image-2.6-sunburst-f',
+  ...CN_NEW_IMAGE_MODELS,
 ];
 const COS_HOST = 'aigc-output-video-1326893053.cos.ap-guangzhou.myqcloud.com';
 const COS_URL = `https://${COS_HOST}/outputs/example.mp4?sign=fixture`;
@@ -77,19 +86,19 @@ const decodeImageMultipart = (fields, files, options = {}) => protocols.openai_i
   operation: 'edit',
 });
 
-test('manifest declares 1.2.1 dual protocols with disjoint model scopes', () => {
+test('manifest declares 1.3.0 dual protocols with disjoint model scopes', () => {
   assert.equal(meta.apiVersion, 1);
   assert.equal(meta.key, 'workbuddy-panel-video');
   assert.equal(meta.name, 'WorkBuddy Panel Video');
-  assert.equal(meta.version, '1.2.1');
+  assert.equal(meta.version, '1.3.0');
   assert.equal(meta.baseUrl, 'http://127.0.0.1:7863');
   assert.equal(meta.fetchMode, 'per_task');
   assert.equal(meta.icon, 'Kling.Color');
   assert.deepEqual(meta.author, { name: 'Local' });
   assert.deepEqual(meta.allowedHosts, [COS_HOST, 'cos.tj-global.qq.com']);
   assert.deepEqual(meta.models, [...VIDEO_MODELS, ...IMAGE_MODELS]);
-  assert.equal(meta.models.length, 27);
-  assert.equal(new Set(meta.models.map((model) => model.toLowerCase())).size, 27);
+  assert.equal(meta.models.length, 37);
+  assert.equal(new Set(meta.models.map((model) => model.toLowerCase())).size, 37);
   assert.deepEqual(meta.protocols, [
     { name: 'openai_video', models: VIDEO_MODELS },
     { name: 'openai_image', models: IMAGE_MODELS },
@@ -120,6 +129,25 @@ test('global catalog exposes every evidenced international model with its explic
   assert.equal(meta.protocols[1].models.filter((model) => model.startsWith('global:')).length, 5);
   assert.ok(!meta.protocols[1].models.includes('global:hunyuan-image-alpha'),
     'the upstream has no legacy international route for this model');
+});
+
+test('CN capability-observed miora models forward verbatim with cn realm and miora validation rules', () => {
+  assert.equal(CN_NEW_VIDEO_MODELS.length, 6);
+  assert.equal(CN_NEW_IMAGE_MODELS.length, 4);
+  for (const model of CN_NEW_VIDEO_MODELS) {
+    assert.ok(meta.protocols[0].models.includes(model), model);
+    const request = buildSubmitRequest({
+      ...driverContext({ prompt: 'A bird', seconds: 4 }), model, upstreamModel: model,
+    });
+    assert.equal(request.body.model, model, model);
+  }
+  for (const model of CN_NEW_IMAGE_MODELS) {
+    assert.ok(meta.protocols[1].models.includes(model), model);
+    assert.ok(meta.usageProfiles[0].models.includes(model), model);
+    const request = buildSubmitRequest(imageContext({ prompt: 'A bird' }, 'text_to_image', model));
+    assert.equal(request.body.model, model, model);
+    assert.throws(() => buildSubmitRequest(imageContext({ prompt: 'A bird', mask: 'data:image/png;base64,AA==' }, 'image_to_image', model)), /mask is only supported/, model);
+  }
 });
 
 test('manifest keeps video usage schema and adds an image-only usage profile', () => {

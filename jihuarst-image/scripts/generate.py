@@ -53,11 +53,14 @@ MIORA_IMAGE_MODELS = [
     "midjourney-v8.2", "gpt-image-2.6-sunburst-f",
 ]
 PANEL_MODELS = [
-    "hy-image-3.5-official", "hy-image-3.5", "nano-banana-3",
-    "midjourney-v8.2", "gpt-image-2.6-sunburst-f", "hunyuan-image-alpha",
+    "global:hy-image-3.5-official", "hy-image-3.5-official", "hy-image-3.5",
+    "global:nano-banana-3", "nano-banana-3", "global:midjourney-v8.2",
+    "midjourney-v8.2", "global:gpt-image-2.6-sunburst-f",
+    "gpt-image-2.6-sunburst-f", "hunyuan-image-alpha",
 ]
 PANEL_EDIT_MODELS = [
-    "hy-image-3.5-official", "hy-image-3.5", "nano-banana-3",
+    "global:hy-image-3.5-official", "hy-image-3.5-official", "hy-image-3.5",
+    "global:nano-banana-3", "nano-banana-3", "global:gpt-image-2.6-sunburst-f",
     "gpt-image-2.6-sunburst-f", "hunyuan-image-alpha-edit",
 ]
 PANEL_MASK_MODELS = ["hunyuan-image-alpha-edit"]

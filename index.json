@@ -59,6 +59,12 @@
         "global:seedance-2.5",
         "pixverse-video-v7-f",
         "global:pixverse-video-v7-f",
+        "cn:kling-video-v4",
+        "cn:kling-video-v4-flash",
+        "cn:kling-video-v4.5-preview",
+        "cn:minimax-video-h3-highspeed",
+        "cn:minimax-video-h3-lite",
+        "cn:pixverse-video-v7",
         "hunyuan-image-alpha",
         "hunyuan-image-alpha-edit",
         "global:hy-image-3.5",
@@ -70,7 +76,11 @@
         "midjourney-v8.2",
         "global:midjourney-v8.2",
         "gpt-image-2.6-sunburst-f",
-        "global:gpt-image-2.6-sunburst-f"
+        "global:gpt-image-2.6-sunburst-f",
+        "cn:hy-image-3.5-preview",
+        "cn:kling-image-v4",
+        "cn:minimax-image-h3",
+        "cn:minimax-image-h3-highspeed"
       ],
       "protocols": [
         {
@@ -90,7 +100,13 @@
             "seedance-2.5",
             "global:seedance-2.5",
             "pixverse-video-v7-f",
-            "global:pixverse-video-v7-f"
+            "global:pixverse-video-v7-f",
+            "cn:kling-video-v4",
+            "cn:kling-video-v4-flash",
+            "cn:kling-video-v4.5-preview",
+            "cn:minimax-video-h3-highspeed",
+            "cn:minimax-video-h3-lite",
+            "cn:pixverse-video-v7"
           ]
         },
         {
@@ -107,16 +123,20 @@
             "midjourney-v8.2",
             "global:midjourney-v8.2",
             "gpt-image-2.6-sunburst-f",
-            "global:gpt-image-2.6-sunburst-f"
+            "global:gpt-image-2.6-sunburst-f",
+            "cn:hy-image-3.5-preview",
+            "cn:kling-image-v4",
+            "cn:minimax-image-h3",
+            "cn:minimax-image-h3-highspeed"
           ]
         }
       ],
-      "latest": "1.2.1",
+      "latest": "1.3.0",
       "versions": [
         {
-          "version": "1.2.1",
+          "version": "1.3.0",
           "path": "video_wb2api_panel_newapi/plugin.js",
-          "sha256": "a162256c24bb2178ccf0e6f85fbc14d4f7ea1d2b4b4beb2283068194f11b8b9b",
+          "sha256": "3dcf4e3680567fcfde8f815115c7c0640105e4d606d50e87c4c0405b25b7eeb5",
           "minApiVersion": 1,
           "kind": "task",
           "baseUrl": "http://127.0.0.1:7863"
@@ -187,7 +207,11 @@
             "midjourney-v8.2",
             "global:midjourney-v8.2",
             "gpt-image-2.6-sunburst-f",
-            "global:gpt-image-2.6-sunburst-f"
+            "global:gpt-image-2.6-sunburst-f",
+            "cn:hy-image-3.5-preview",
+            "cn:kling-image-v4",
+            "cn:minimax-image-h3",
+            "cn:minimax-image-h3-highspeed"
           ],
           "schema": {
             "image_count": {

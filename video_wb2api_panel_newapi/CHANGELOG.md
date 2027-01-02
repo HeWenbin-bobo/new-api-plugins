@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 — 2027-01-02
+
+- 根据 2027-01-02 真实 CN 账号 `capabilities` 补入 10 个 CN miora 模型：6 个视频（`cn:kling-video-v4`、`cn:kling-video-v4-flash`、`cn:kling-video-v4.5-preview`、`cn:minimax-video-h3-highspeed`、`cn:minimax-video-h3-lite`、`cn:pixverse-video-v7`）和 4 个图像（`cn:hy-image-3.5-preview`、`cn:kling-image-v4`、`cn:minimax-image-h3`、`cn:minimax-image-h3-highspeed`）；`meta.models` 现为 37 个（21 视频 + 16 图片），已确认与 New API v1.0.0 全部 17 个内置插件无大小写路由冲突。
+- 增加提交钩子的纵深校验：`imageSubmitBody` 直接提交时也检查 `mask`（仅 legacy `hunyuan-image-alpha-edit` 允许，拒绝 `miora:` 与 miora 新模型）与 miora `size`/`resolution`/`aspect_ratio` 互斥，防止绕过 decode 的直接调用把无效参数发给上游。
+- 记录实测边界：miora 目录按域不同；`pixverse-video-v7-f` 是参考生视频模型且首尾帧不支持显式 `aspect_ratio`；`-f` 促销模型在当前环境实测返回上游 502「当前模型暂不可用」，不保证可用或永久免费。
+- 验证结果：离线 `npm test` **74/74**；New API `v1.0.0`（固定 digest）官方 `plugin lint` 通过、`plugin test --fixture` **20/20**；隔离全矩阵 **44/44**（含 10 个新 `cn:` 模型 realm 断言），Skill 场景 Image 12/12、Video 13/13 及 CN 新模型补充场景通过；真实账号最小复测与未验证范围见 `docs/PROJECT_STATUS.md`。
+
 ## 1.2.1 — 2026-12-31
 
 - 修复国际版模型声明不全：显式补齐 8 个 `global:` 视频模型（2 个 legacy + 6 个 miora）和 5 个 `global:` 图片模型（1 个 legacy + 4 个 miora）；此前除 `global:minimax-h3`、`global:hy-image-3.5` 外，国际版 miora 模型仅以裸 ID 出现在市场清单中。

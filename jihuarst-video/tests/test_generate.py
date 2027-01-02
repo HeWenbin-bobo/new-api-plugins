@@ -28,9 +28,11 @@ EXPECTED_URLS = [
 ]
 EXPECTED_MODELS = ["minimax-video-h3", "kling-video-v3"]
 EXPECTED_PANEL_MODELS = [
-    "minimax-h3", "minimax-video-h3", "kling-video-v3", "wan-3.0",
-    "custom-model-happywan", "custom-model-happywan-prime",
-    "seedance-2.5", "pixverse-video-v7-f",
+    "global:minimax-h3", "minimax-h3", "minimax-video-h3", "kling-video-v3",
+    "global:wan-3.0", "wan-3.0", "global:custom-model-happywan",
+    "custom-model-happywan", "global:custom-model-happywan-prime",
+    "custom-model-happywan-prime", "global:seedance-2.5", "seedance-2.5",
+    "global:pixverse-video-v7-f", "pixverse-video-v7-f",
 ]
 PNG_BYTES = b"\x89PNG\r\n\x1a\njihuarst-test"
 MP4_BYTES = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00jihuarst-test"
@@ -1116,8 +1118,16 @@ class GenerateTests(unittest.TestCase):
 class PanelGatewayTests(GenerateTests):
     """Offline contract tests for Panel/miora video submissions."""
 
-    def test_panel_model_catalog_is_ordered(self) -> None:
+    def test_panel_default_chain_has_global_miora_candidates_and_explicit_model_is_strict(self) -> None:
         self.assertEqual(EXPECTED_PANEL_MODELS, self.module.PANEL_MODELS)
+        for model in ("global:minimax-h3", "global:pixverse-video-v7-f"):
+            request = self.module._build_submit_request(
+                "http://127.0.0.1:7863", model, "synthetic bird", "test-key", 4,
+                None, None, mode="panel",
+            )
+            self.assertEqual(model, json.loads(request.data)["model"])
+
+    def test_panel_model_catalog_is_ordered(self) -> None:
         self.assertEqual(
             ["minimax-h3", "wan-3.0", "custom-model-happywan",
              "custom-model-happywan-prime", "seedance-2.5", "pixverse-video-v7-f"],
@@ -1155,7 +1165,7 @@ class PanelGatewayTests(GenerateTests):
 
     def test_panel_default_chain_uses_panel_models_and_exact_total(self) -> None:
         panel_url = "http://127.0.0.1:7863"
-        with self.assertRaisesRegex(RuntimeError, "8 次 URL/模型组合"):
+        with self.assertRaisesRegex(RuntimeError, "14 次 URL/模型组合"):
             with mock.patch.object(
                 self.module, "_read_json", side_effect=OSError("offline")
             ) as read_json:
@@ -1163,13 +1173,13 @@ class PanelGatewayTests(GenerateTests):
                     "cat", self.output, "test-key", [panel_url],
                     timeout=2, poll_interval=0, max_wait=2,
                 )
-        self.assertEqual(8, read_json.call_count)
+        self.assertEqual(14, read_json.call_count)
         models = [json.loads(call.args[0].data)["model"] for call in read_json.call_args_list]
         self.assertEqual(EXPECTED_PANEL_MODELS, models)
 
     def test_mixed_gateway_urls_use_independent_default_chains(self) -> None:
         urls = ["https://api.jihuarst.top", "http://127.0.0.1:7863"]
-        with self.assertRaisesRegex(RuntimeError, "10 次 URL/模型组合"):
+        with self.assertRaisesRegex(RuntimeError, "16 次 URL/模型组合"):
             with mock.patch.object(
                 self.module, "_read_json", side_effect=OSError("offline")
             ) as read_json:
@@ -1189,6 +1199,18 @@ class PanelGatewayTests(GenerateTests):
                 )
         self.assertEqual(["minimax-h3"], [r["payload"]["model"] for r in server.requests])
         self.assertEqual(1, server.post_count)
+
+    def test_explicit_global_model_pins_exactly_one_panel_submission(self) -> None:
+        with fake_api([200], task_statuses=["queued", "completed"], video_url=None) as (server, url):
+            self.module.generate_video(
+                "cat", self.output, "test-key", [url], ["global:minimax-h3"],
+                gateway="panel", seconds=4, timeout=2, poll_interval=0, max_wait=2,
+            )
+        self.assertEqual(1, server.post_count)
+        self.assertEqual(1, len([
+            request for request in server.requests if request["method"] == "POST"
+        ]))
+        self.assertEqual("global:minimax-h3", server.requests[0]["payload"]["model"])
 
     def test_explicit_model_terminal_failure_does_not_switch_models(self) -> None:
         with fake_api([200, 200], task_statuses=["queued", "failed"]) as (server, url):

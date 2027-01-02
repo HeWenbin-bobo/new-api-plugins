@@ -22,6 +22,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[2]
 WORKSPACE = Path(os.environ.get("WBMI_E2E_WORKSPACE", r"F:\Claude\_upstream_refs"))
+PANEL_REVISION = "803bdb71b4c72b5633501d68cad193a2323dcab8"
+PANEL_SOURCE = Path(os.environ.get(
+    "WBMI_PANEL_SOURCE", r"F:\Claude\workbuddy2api-panel-upstream-global-catalog"
+))
+NEWAPI_IMAGE = "calciumion/new-api@sha256:bfe5e40a3e03e2289857f2976ae91501c2af3f8710ae6e88bdc143d1f51241f4"
+NEWAPI_REVISION = "6c4073c5522ea6324d5933aa2bce558573e1deda"
 RUN_ID = os.environ.get("WBMI_E2E_RUN_ID", f"{os.getpid()}-{int(time.time())}")
 RUN_PREFIX = f"wbmi-{RUN_ID}"
 NETWORK = os.environ.get("WBMI_E2E_NETWORK", f"wbmi-net-{RUN_ID}")
@@ -79,16 +85,30 @@ def ensure_certs(work: Path) -> Path:
 
 
 def ensure_binary(work: Path) -> Path:
-    binary = WORKSPACE / "bin" / "wb2api"
-    if binary.exists():
+    revision = sh("git", "-C", str(PANEL_SOURCE), "rev-parse", "HEAD").stdout.strip()
+    if revision != PANEL_REVISION:
+        raise RuntimeError(f"Panel source revision mismatch: {revision} != {PANEL_REVISION}")
+    dirty = sh("git", "-C", str(PANEL_SOURCE), "status", "--porcelain").stdout.strip()
+    if dirty:
+        raise RuntimeError("Panel source working tree is not clean")
+    if not (PANEL_SOURCE / "cmd" / "server" / "main.go").is_file():
+        raise RuntimeError(f"Panel build entrypoint is missing from the source checkout: {PANEL_SOURCE}")
+    binary = WORKSPACE / "bin" / PANEL_REVISION / "wb2api"
+    provenance = Path(str(binary) + ".provenance")
+    expected_provenance = f"{PANEL_REVISION}\nsource=git-clean\nbuild=go-build-trimpath-cmd-server\n"
+    if binary.exists() and provenance.is_file() and provenance.read_text(encoding="utf-8") == expected_provenance:
         return binary
     binary.parent.mkdir(parents=True, exist_ok=True)
     sh("docker", "run", "--rm", "-e", "GOPROXY=https://goproxy.cn,direct",
-       "-v", f"{WORKSPACE / 'wb2api-panel-latest'}:/src:ro",
-       "-v", f"{WORKSPACE / 'bin'}:/out", "wb-gonode:1.26", "bash", "-c",
+       "-v", f"{PANEL_SOURCE}:/src:ro",
+       "-v", f"{binary.parent}:/out", "wb-gonode:1.26", "bash", "-c",
        "mkdir -p /tmp/work && cp -r /src/. /tmp/work/ && cd /tmp/work && "
        "go build -trimpath -o /out/wb2api ./cmd/server")
-    assert binary.exists(), f"missing {binary}"
+    if not binary.is_file():
+        raise RuntimeError(f"missing {binary}")
+    tmp_prov = Path(str(provenance) + ".tmp")
+    tmp_prov.write_text(expected_provenance, encoding="utf-8")
+    tmp_prov.replace(provenance)
     return binary
 
 
@@ -208,6 +228,12 @@ def start_newapi(ca_cert: str, port: int = 13001) -> dict:
     if existing.returncode == 0:
         raise RuntimeError(f"volume already exists, refusing to reuse it: {NEWAPI_VOLUME}")
     sh("docker", "volume", "create", NEWAPI_VOLUME)
+    revision = sh(
+        "docker", "image", "inspect", NEWAPI_IMAGE,
+        "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+    ).stdout.strip()
+    if revision != NEWAPI_REVISION:
+        raise RuntimeError(f"New API image revision mismatch: {revision} != {NEWAPI_REVISION}")
     run_container(container_name("newapi"),
                   "-p", f"127.0.0.1:{port}:3000",
                   "-e", "SQL_DSN=",
@@ -217,7 +243,7 @@ def start_newapi(ca_cert: str, port: int = 13001) -> dict:
                   "-e", "SSL_CERT_FILE=/certs/ca.crt",
                   "-v", f"{NEWAPI_VOLUME}:/data",
                   "-v", f"{ca_cert}:/certs/ca.crt:ro",
-                  "calciumion/new-api:latest")
+                  NEWAPI_IMAGE)
     return {"base_url": f"http://127.0.0.1:{port}", "container": container_name("newapi"),
             "volume": NEWAPI_VOLUME}
 

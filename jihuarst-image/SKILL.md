@@ -141,21 +141,40 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 
 不要在日志、回复或命令参数中显示 key。脚本始终从自身上一级的 `config.json` 读取，因此复制整个技能目录即可使用。除首选的 HTTP 入口外，其余默认回退地址均使用 HTTPS。
 
-## Panel 模型与参数规则（2026-12-31 契约支持）
+## Panel 模型与参数规则（2027-01-01 默认链更新）
 
-Panel 模型 ID **原样发送**：`cn:`/`global:`/`miora:` 前缀保持不变，裸名由 Panel 自行选择渠道；本 Skill 不自动补 `cn:`。
+Panel 模型 ID **原样发送**：`cn:`/`global:`/`miora:` 前缀保持不变，裸名由 Panel 按当时账号 `capabilities` 自行选择渠道；本 Skill 不自动补 `cn:`。显式 `--model` 只尝试该模型。默认链对多数 miora 模型先试 `global:` 再试裸 ID；**裸 ID 不保证国际路由**，没有匹配 global 账号时仍可能选择 CN。
 
 | 类别 | 模型 ID | 说明 |
 |---|---|---|
 | 旧版（legacy） | `hunyuan-image-alpha`、`hunyuan-image-alpha-edit`、`cn:...` 形式、`global:hy-image-3.5` | 支持 mask（仅 `-edit`）；不发送 miora 专属字段 |
-| miora（实测目录，2026-12-30 intl `capabilities`） | `hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f`；CN 示例 `hy-image-3.5` | 目录随账号 `capabilities` 动态变化，不保证长期固定 |
+| miora（实测目录，2026-12-30 intl + 2027-01-02 CN/global 账号 `capabilities`） | 国际版：`hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f`；CN：`hy-image-3.5`、`hy-image-3.5-preview`、`kling-image-v4`、`minimax-image-h3`、`minimax-image-h3-highspeed` | 目录**按域不同**且随账号 `capabilities` 动态变化，不保证长期固定 |
 | 视频（非本 Skill） | `minimax-h3` | miora 视频模型，不是图片模型，勿与旧版 `minimax-video-h3` 混淆 |
 
+国际版显式选择（各一次、不会扩展为其它模型）：
+
+```bash
+python scripts/generate.py "一只站在绿叶上的小鸟" --base-url http://127.0.0.1:7863 --gateway panel --model global:hy-image-3.5-official -o official.png
+python scripts/generate.py "一只站在绿叶上的小鸟" --base-url http://127.0.0.1:7863 --gateway panel --model global:nano-banana-3 -o banana.png
+```
+
+国内版 miora 显式选择（2027-01-02 真实 CN `capabilities` 观测；前两者已在本机真实账号跑通出图）：
+
+```bash
+python scripts/generate.py "一只站在绿叶上的小鸟" --base-url http://127.0.0.1:7863 --gateway panel --model cn:hy-image-3.5 -o cn-hy.png
+python scripts/generate.py "一只站在绿叶上的小鸟" --base-url http://127.0.0.1:7863 --gateway panel --model cn:minimax-image-h3 --resolution 2K -o cn-minimax.png
+```
+
+国际版 miora ID 为 `global:hy-image-3.5-official`、`global:nano-banana-3`、`global:midjourney-v8.2`、`global:gpt-image-2.6-sunburst-f`；`global:hy-image-3.5` 是独立的 legacy 国际版模型。`gpt-image-2.6-sunburst-f` 虽在 global `capabilities` 中列出并标“活动限免”，但 2027-01-02 本环境真实调用返回上游 502「当前模型暂不可用」，不能保证可用或免费。
+
+> **保存文件的扩展名不决定格式：** `--output-format` 只是向上游请求格式，CLI 按上游实际返回的字节签名校验后原样写入 `-o` 指定路径，不做本地转码，也不重命名。例如 2027-01-02 实测 `cn:minimax-image-h3` 在默认 `png` 请求下返回了 JPEG 字节。若下游依赖具体编码，请检查文件魔数并自行转换。
+
 默认 Panel 回退链：
-- generations：`hy-image-3.5-official` → `hy-image-3.5` → `nano-banana-3` → `midjourney-v8.2` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha`
-- edits（无 mask）：`hy-image-3.5-official` → `hy-image-3.5` → `nano-banana-3` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha-edit`
+- generations：`global:hy-image-3.5-official` → `hy-image-3.5-official` → `hy-image-3.5` → `global:nano-banana-3` → `nano-banana-3` → `global:midjourney-v8.2` → `midjourney-v8.2` → `global:gpt-image-2.6-sunburst-f` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha`
+- edits（无 mask）：`global:hy-image-3.5-official` → `hy-image-3.5-official` → `hy-image-3.5` → `global:nano-banana-3` → `nano-banana-3` → `global:gpt-image-2.6-sunburst-f` → `gpt-image-2.6-sunburst-f` → `hunyuan-image-alpha-edit`
 - edits（带 mask）：仅 `hunyuan-image-alpha-edit`
-- `global:hy-image-3.5` 不进入默认链，需显式 `--model` 指定。
+- `global:hy-image-3.5` 不进入默认链，需显式 `--model` 指定；它保留现有 legacy 路由例外。
+- **费用提醒：** 默认链可能依次提交多个可计费 URL/模型组合；即使已生成产物，后续交付失败也会继续回退。实际或成本敏感的调用必须显式使用 `--model`（必要时再加 `--base-url`）固定单个候选。
 
 Panel 参数规则：
 
@@ -284,4 +303,5 @@ python -m unittest discover -s tests -v
 
 - 2026-11 的实测记录仅针对 Jihuarst 网关及当时模型，不能外推到 Panel。
 - 本 Skill 的 Panel 模式已实现并通过离线契约测试与 2026-12-31 隔离 Docker 端到端验证（真实 wb2api-panel + mock 腾讯上游/COS + New API rc.53 插件通道，覆盖 miora 出图、多图 edits、legacy mask、b64_json、webp、参数互斥与预检拒绝）；真实 WorkBuddy 账号出图质量与实际计费未在本次付费实测中验证。
-- miora 模型目录来自 2026-12-30 intl `capabilities` 观测，随账号动态变化；以实际响应 `size`/`usage.credit` 为准。
+- miora 模型目录来自 2026-12-30 intl 与 2027-01-02 本机 CN/global `capabilities` 观测，按域不同且随账号动态变化；以实际响应 `size`/`usage.credit` 为准。
+- **2027-01-02 真实账号最小复测（本机新登录的 CN/global 授权副本，隔离 Panel 容器，固定单模型各一次）：** CN `cn:hy-image-3.5` 出图成功（PNG，实际 `credit=2.18`），`cn:minimax-image-h3` 出图成功（返回 JPEG 字节，实际 `credit=4.58`）；global `gpt-image-2.6-sunburst-f` 返回上游 502「当前模型暂不可用」，无产物、未重试。这证明这些模型在该时点、该账号下的真实链路行为，不构成永久可用或固定价格承诺。

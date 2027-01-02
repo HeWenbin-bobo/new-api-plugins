@@ -10,7 +10,7 @@ description: Use when 用户要求使用 jihuarst 或 wb2api Panel 生成视频�
 | 网关 | 默认模型链 | 提交协议要点 |
 |---|---|---|
 | Jihuarst（原有默认） | `minimax-video-h3` → `kling-video-v3` | `seconds` 为字符串；`-r` 映射 `input_reference` |
-| wb2api Panel | `minimax-h3` → `minimax-video-h3` → `kling-video-v3` → `wan-3.0` → `custom-model-happywan` → `custom-model-happywan-prime` → `seedance-2.5` → `pixverse-video-v7-f` | `seconds` 为正整数 JSON number；`-r` 映射 `image`；支持尾帧和参考素材 |
+| wb2api Panel | `global:minimax-h3` → `minimax-h3` → `minimax-video-h3` → `kling-video-v3` → `global:wan-3.0` → `wan-3.0` → `global:custom-model-happywan` → `custom-model-happywan` → `global:custom-model-happywan-prime` → `custom-model-happywan-prime` → `global:seedance-2.5` → `seedance-2.5` → `global:pixverse-video-v7-f` → `pixverse-video-v7-f` | `seconds` 为正整数 JSON number；`-r` 映射 `image`；支持尾帧和参考素材 |
 
 | 模式 | 触发条件 | 提交端点 | 轮询端点 |
 |---|---|---|---|
@@ -61,7 +61,7 @@ python scripts/generate.py "城市夜景延时" --json -o out.mp4
 
 `--gateway {auto,jihuarst,panel}` 默认 `auto`：URL 端口为 `7863`，或主机名包含 `panel` / `wb2api`（不区分大小写）时使用 Panel；其他地址使用 Jihuarst。显式 `--gateway` 覆盖检测。多个 `base_urls` 的程序化调用会分别识别每个 URL。
 
-`--model` 接受不含空白或控制字符的非空模型 ID，不再限于脚本内静态清单；因此 Panel 后续 `capabilities` 中出现的新模型无需改脚本即可使用。显式 `--model` 只尝试该模型，不进行跨模型回退。
+`--model` 接受不含空白或控制字符的非空模型 ID，不再限于脚本内静态清单；因此 Panel 后续 `capabilities` 中出现的新模型无需改脚本即可使用。显式 `--model` 只尝试该模型，不进行跨模型回退。默认链对 miora 模型先试 `global:` 再试裸 ID；**裸 ID 不保证国际路由**，Panel 按当时账号 `capabilities` 选号，没有匹配 global 账号时仍可能选择 CN。
 
 Panel 的模型前缀原样透传，不在 Skill 中自动添加 `cn:`：
 
@@ -72,10 +72,22 @@ Panel 的模型前缀原样透传，不在 Skill 中自动添加 `cn:`：
 | `wan-3.0` | miora；480P/720P/1080P，3–15 秒 |
 | `custom-model-happywan` / `custom-model-happywan-prime` | miora；2–45 秒 |
 | `seedance-2.5` | miora；4–30 秒 |
-| `pixverse-video-v7-f` | miora；3–60 秒；`-f` 促销目前免费，但不保证永久免费 |
+| `pixverse-video-v7-f` | miora **参考生视频**促销模型（描述标“活动限免”）；3–60 秒；首尾帧/参考图模式不支持显式 `aspect_ratio`；2027-01-02 实测上游 502「当前模型暂不可用」，不保证可用或免费 |
+| `cn:kling-video-v4` / `cn:kling-video-v4-flash` / `cn:kling-video-v4.5-preview` | 2027-01-02 实测 CN `capabilities` 新增 miora 视频：Kling v4（720P/1080P，3–30s）、Flash（720P，3–20s）、4.5-preview（480P/1080P，3–45s） |
+| `cn:minimax-video-h3-highspeed` / `cn:minimax-video-h3-lite` | 2027-01-02 实测 CN `capabilities` 新增 miora 视频：480P/768P，4–15 秒（lite 已在本机真实账号 480P/4s 跑通） |
+| `cn:pixverse-video-v7` | 2027-01-02 实测 CN `capabilities` 新增 miora 视频：480P/720P/1080P/2K，3–60 秒 |
 | `cn:MODEL` / `global:MODEL` / `miora:...` | 按前缀选择 CN、国际或强制 miora 通道，原样发送 |
 
-以上 miora 模型和参数范围来自上游 2026-12-30 的实测 `capabilities` 报告；每个账号的 catalog 会动态变化，不是永久固定保证。实际可用模型、分辨率、时长和计费以目标 Panel 当时的 `capabilities` 与响应为准。
+国际版显式选择（固定单模型，不触发默认回退）：
+
+```bash
+python scripts/generate.py "城市夜景" --base-url http://127.0.0.1:7863 --model global:minimax-h3 --seconds 4 --resolution 768P -o paid.mp4
+python scripts/generate.py "绿叶上的小鸟轻轻移动" --base-url http://127.0.0.1:7863 --model cn:minimax-video-h3-lite --seconds 4 --resolution 480P -o cn-lite.mp4
+```
+
+国际版 miora ID 为 `global:minimax-h3`、`global:wan-3.0`、`global:custom-model-happywan`、`global:custom-model-happywan-prime`、`global:seedance-2.5`、`global:pixverse-video-v7-f`；促销 `-f` 是否免费以当次 `actual_credit` 为准，且 `pixverse-video-v7-f` 为参考生视频模型——需要参考图时不要在首尾帧模式同时传 `--aspect-ratio`（Panel 本地会返回 400 拒绝，不计上游提交），2027-01-02 实测去掉 `--aspect-ratio` 后上游仍返回 502「当前模型暂不可用」。
+
+以上 miora 模型和参数范围来自 2026-12-30 国际版与 2027-01-02 本机 CN/global 实测 `capabilities`；每个账号的 catalog 会动态变化且**按域不同**，不是永久固定保证。实际可用模型、分辨率、时长和计费以目标 Panel 当时的 `capabilities` 与响应为准。
 
 ## 参数
 
@@ -123,7 +135,7 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 
 ## 强制回退顺序
 
-**URL 优先，模型其次。** Jihuarst 默认仍是在当前 URL 上依次尝试 `minimax-video-h3` → `kling-video-v3`，均失败后切换到下一 URL；Panel 默认按上表的 8 模型链执行。日志的 `尝试 N/总数` 按每个 URL 的实际协议链计算。
+**URL 优先，模型其次。** Jihuarst 默认仍是在当前 URL 上依次尝试 `minimax-video-h3` → `kling-video-v3`，均失败后切换到下一 URL；Panel 默认按上表的 14 模型链执行。日志的 `尝试 N/总数` 按每个 URL 的实际协议链计算。
 
 | 尝试 | Base URL | 模型顺序 |
 |---|---|---|
@@ -131,7 +143,7 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 | 3–4 | `https://gz-api.jihuarst.top:8443` | 同上 |
 | 5–6 | `https://api.jihuarst.top` | 同上 |
 | 7–8 | `https://sg-api.jihuarst.top` | 同上 |
-| 1–8（Panel 单 URL） | 显式 Panel 地址，如 `http://127.0.0.1:7863` | `minimax-h3` → `minimax-video-h3` → `kling-video-v3` → `wan-3.0` → `custom-model-happywan` → `custom-model-happywan-prime` → `seedance-2.5` → `pixverse-video-v7-f` |
+| 1–14（Panel 单 URL） | 显式 Panel 地址，如 `http://127.0.0.1:7863` | `global:minimax-h3` → `minimax-h3` → `minimax-video-h3` → `kling-video-v3` → `global:wan-3.0` → `wan-3.0` → `global:custom-model-happywan` → `custom-model-happywan` → `global:custom-model-happywan-prime` → `custom-model-happywan-prime` → `global:seedance-2.5` → `seedance-2.5` → `global:pixverse-video-v7-f` → `pixverse-video-v7-f` |
 
 指定 `--model` 或 `--base-url` 会缩小回退范围。提交成功且任务处于 `queued`、`pending`、`submitted`、`processing`、`in_progress` 或 `running` 时只轮询该任务，不会重复提交。`completed` / `succeeded` 才进入下载；上游明确返回 `failed`、`rejected`、`cancelled` 或 `lost` 时回退到下一组合。Panel 在 HTTP 200 查询体中返回 `status:"failed"`，也会按终态失败处理；错误信息会附上经过 URL 清理、key 脱敏且最多 200 字符的 `error.message` / `reason`。取得任务 ID 后，未知或空状态、等待超时、网络、HTTP 或响应解析错误均保留该任务 ID 并终止，不创建另一任务。
 
@@ -148,7 +160,7 @@ Key 保存在技能根目录的 `config.json`；将 `config.example.json` 复制
 
 **私网信任边界：** 只有用户显式传入 `--base-url` 时，CLI 才启用 `allow_private_base`，允许该 API 地址及同源下载解析到回环/私网 IP，仍不使用系统代理。默认 `BASE_URLS` 链保持公网 IP 限制。即使启用私网 API，跨源 COS 或其他下载 URL 仍必须使用公网 IP，不继承私网许可；跨源 COS 下载永不携带网关 key。
 
-> **费用提醒：** 提交前失败或上游明确报告任务终态失败后的回退可能创建多个上游任务并产生多次费用。取得任务 ID 后的非终态轮询异常会保留任务 ID 并终止；任务完成后的下载失败只尝试同一任务的候选地址，不会再创建任务。Jihuarst 默认最多 8 个组合，Panel 单 URL 默认也最多 8 个组合；混合多 URL 时总数为各 URL 模型数之和。这是回退上限，不是固定任务数或价格。实际计费规则未通过本 Skill 验证，付费运行前应确认网关价格并尽量用单个 `--model` / `--base-url` 做最小验证。
+> **费用提醒：** 默认链可能依次提交多个可计费 URL/模型组合。提交前失败或上游明确报告任务终态失败后的回退可能创建多个上游任务并产生多次费用。取得任务 ID 后的非终态轮询异常会保留任务 ID 并终止；任务完成后的下载失败只尝试同一任务的候选地址，不会再创建任务。Jihuarst 默认最多 8 个组合，Panel 单 URL 默认最多 14 个组合；混合多 URL 时总数为各 URL 模型数之和。这是回退上限，不是固定任务数或价格。实际计费规则未通过本 Skill 验证；**真实或成本敏感的调用必须显式使用 `--model`（必要时再加 `--base-url`）固定单个候选**，付费运行前应确认网关价格并做最小验证。
 
 > **明文入口警告：** Jihuarst 首选地址 `http://222.211.75.198:3000` 使用 HTTP 明文连接，key、提示词和参考图在该链路上不加密。公网或不可信网络中请用 `--base-url https://api.jihuarst.top`（或其他 HTTPS 入口）跳过它。本地 Panel 的 `http://127.0.0.1:7863` 仅适合本机或受信网络。
 
@@ -173,4 +185,6 @@ PYTHONIOENCODING=utf-8 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s 
 
 **隔离验证（2026-12-31）：** 在专用 Docker 网络中运行真实编译的 wb2api-panel（上游 `f0cf9e2`）与 mock 腾讯上游/HTTPS COS，使用未修改的生产脚本完成 miora 文生视频、首帧/尾帧、参考素材、legacy 模型、免费 `pixverse-video-v7-f`（credit=0）、`--no-audio` 等场景的提交→轮询→MP4 下载，并通过 New API rc.53 插件通道完成同样链路；互斥参数、非整数 seconds、超大请求体、非法模型、私网跨源重定向均在提交前被拒绝。该验证只证明协议、参数、下载与凭据隔离行为，不含真实腾讯账号、真实计费或真实视频质量验收。
 
-**仍未验证：** 真实腾讯/WorkBuddy 付费生成、miora 实际出片质量与实际费用。上游 2026-12-30 报告曾给出 `minimax-h3` 768P/4 秒约 40.64 credit 等参考值，那是第三方上游实测，不是本 Skill 的本地测量或价格承诺。Jihuarst 的 2026-11-05 用户实测仍只覆盖当时的 `minimax-video-h3`、`kling-video-v3` 和指定 HTTPS 入口，不外推到 Panel/miora。
+**仍未验证：** 其它未列出的真实腾讯/WorkBuddy 付费生成组合与所有模型的实际出片质量。已实测部分见下：上游 2026-12-30 报告曾给出 `minimax-h3` 768P/4 秒约 40.64 credit 等参考值，那是第三方上游实测，不是本 Skill 的本地测量或价格承诺。Jihuarst 的 2026-11-05 用户实测仍只覆盖当时的 `minimax-video-h3`、`kling-video-v3` 和指定 HTTPS 入口，不外推到 Panel/miora。
+
+**真实账号最小复测（2027-01-02，本机新登录的 CN/global 授权副本，隔离 Panel 容器，固定单模型各一次）：** `cn:minimax-video-h3-lite`（`--seconds 4 --resolution 480P`）真实出片并下载 MP4 成功（363,718 字节，`ftyp` 签名校验通过，SHA-256 `3e99f847249cb9b7f22cd55e98ea59fb188ac8e0b979c1cc78c2975c045f3676`）；`global:pixverse-video-v7-f` 首次带参考图加 `aspect_ratio` 被 Panel 本地 400 拒绝（零上游提交），去掉 `aspect_ratio` 后仅提交一次，上游任务失败返回 502「当前模型暂不可用」，无 MP4、未重试。

@@ -1446,6 +1446,29 @@ class PanelGatewayTests(GenerateTests):
             with self.subTest(model=model):
                 self.assertFalse(self.module.is_known_legacy_image_model(model))
 
+    def test_panel_default_chains_include_global_candidates(self) -> None:
+        expected_generation = [
+            "global:hy-image-3.5-official", "hy-image-3.5-official", "hy-image-3.5",
+            "global:nano-banana-3", "nano-banana-3", "global:midjourney-v8.2",
+            "midjourney-v8.2", "global:gpt-image-2.6-sunburst-f",
+            "gpt-image-2.6-sunburst-f", "hunyuan-image-alpha",
+        ]
+        self.assertEqual(expected_generation, self.module.PANEL_MODELS)
+        self.assertNotIn("global:hy-image-3.5", self.module.PANEL_MODELS)
+        self.assertEqual([
+            "global:hy-image-3.5-official", "hy-image-3.5-official", "hy-image-3.5",
+            "global:nano-banana-3", "nano-banana-3", "global:gpt-image-2.6-sunburst-f",
+            "gpt-image-2.6-sunburst-f", "hunyuan-image-alpha-edit",
+        ], self.module.PANEL_EDIT_MODELS)
+        for model in (
+            "global:hy-image-3.5-official",
+            "global:nano-banana-3", "global:midjourney-v8.2",
+            "global:gpt-image-2.6-sunburst-f",
+        ):
+            with self.subTest(model=model):
+                self.assertFalse(self.module.is_known_legacy_image_model(model))
+        self.assertTrue(self.module.is_known_legacy_image_model("global:hy-image-3.5"))
+
     def test_panel_default_generation_chain(self) -> None:
         with self.panel_api([500]) as (server, url):
             with self.assertRaises(RuntimeError):
@@ -1605,6 +1628,33 @@ class PanelGatewayTests(GenerateTests):
         self.assertEqual("0", payload["footnote"])
         self.assertEqual("webp", payload["output_format"])
         self.assertEqual("b64_json", payload["response_format"])
+
+    def test_panel_global_miora_model_keeps_native_fields(self) -> None:
+        with self.panel_api([200]) as (server, url):
+            self.module.generate_image("cat", self.output, "test-key", [url],
+                                       ["global:nano-banana-3"], 2,
+                                       resolution="2K", aspect_ratio="16:9",
+                                       background="transparent", watermark=False,
+                                       footnote="0", new_fields={"output_format": "webp"})
+        self.assertEqual(1, len(server.requests))
+        payload = server.requests[0]["payload"]
+        self.assertEqual("global:nano-banana-3", payload["model"])
+        self.assertEqual("2K", payload["resolution"])
+        self.assertEqual("16:9", payload["aspect_ratio"])
+        self.assertEqual("transparent", payload["background"])
+        self.assertIs(payload["watermark"], False)
+        self.assertEqual("0", payload["footnote"])
+        self.assertEqual("webp", payload["output_format"])
+
+        gif = Path(self.tempdir.name) / "ref.gif"
+        gif.write_bytes(b"GIF89a" + b"synthetic")
+        with self.panel_api([200]) as (server, url):
+            with self.assertRaisesRegex(ValueError, "PNG/JPEG/WebP"):
+                self.module.generate_image(
+                    "paint", self.output, "test-key", [url],
+                    ["global:nano-banana-3"], 2, references=[gif],
+                )
+            self.assertEqual([], server.requests)
 
     def test_panel_model_names_are_sent_verbatim(self) -> None:
         for model in ("cn:hunyuan-image-alpha", "global:hy-image-3.5",

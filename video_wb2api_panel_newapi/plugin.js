@@ -19,6 +19,12 @@ const VIDEO_MODELS = [
   "global:seedance-2.5",
   "pixverse-video-v7-f",
   "global:pixverse-video-v7-f",
+  "cn:kling-video-v4",
+  "cn:kling-video-v4-flash",
+  "cn:kling-video-v4.5-preview",
+  "cn:minimax-video-h3-highspeed",
+  "cn:minimax-video-h3-lite",
+  "cn:pixverse-video-v7",
 ];
 
 const IMAGE_MODELS = [
@@ -34,6 +40,10 @@ const IMAGE_MODELS = [
   "global:midjourney-v8.2",
   "gpt-image-2.6-sunburst-f",
   "global:gpt-image-2.6-sunburst-f",
+  "cn:hy-image-3.5-preview",
+  "cn:kling-image-v4",
+  "cn:minimax-image-h3",
+  "cn:minimax-image-h3-highspeed",
 ];
 
 const LEGACY_CN_MODELS = new Set([
@@ -65,7 +75,7 @@ export const meta = {
     en: "Video and image generation through a workbuddy2api-panel gateway, including miora models",
     zh: "通过 workbuddy2api-panel 网关生成视频和图片（含 miora 模型）",
   },
-  version: "1.2.1",
+  version: "1.3.0",
   author: { name: "Local" },
   baseUrl: "http://127.0.0.1:7863",
   allowedHosts: [
@@ -279,8 +289,8 @@ function normalizeImageReference(value, field) {
 function validateImageMask(ctx, mask) {
   if (!mask) return;
   const model = text(ctx.upstreamModel) || text(ctx.model);
-  // miora rejects mask outright; only the legacy edit model supports inpainting.
-  if (model.replace(/^cn:/, "") !== "hunyuan-image-alpha-edit") {
+  const bare = model.replace(/^miora:/, "");
+  if (model.startsWith("miora:") || bare.replace(/^cn:/, "") !== "hunyuan-image-alpha-edit") {
     throw new Error("mask is only supported by hunyuan-image-alpha-edit on Panel");
   }
 }
@@ -499,6 +509,10 @@ function selectedModel(ctx) {
 }
 
 function imageSubmitBody(ctx, requestBody) {
+  // Defense in depth: direct submit callers (fixtures, generic task driver) may
+  // bypass decodeRequest, so miora mask/size rules must also hold at submission.
+  validateImageMask(ctx, requestBody.mask);
+  validateImageSizeExclusion(ctx, requestBody);
   const body = { model: panelModel(selectedModel(ctx)) };
   for (const field of IMAGE_BODY_FIELDS) {
     if (requestBody[field] !== undefined) body[field] = requestBody[field];
