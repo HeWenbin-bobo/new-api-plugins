@@ -1,6 +1,6 @@
 # 项目进度
 
-> 最后更新：2027-01-03（使用用户本机新登录的 CN/global 账号完成真实复测；Panel 插件 1.3.0 补入 10 个 CN miora 模型并在 New API v1.0.0 上通过全量隔离验证，已本地提交，未推送）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
+> 最后更新：2027-01-03（使用用户本机新登录的 CN/global 账号完成真实复测；Panel 插件 1.3.0 补入 10 个 CN miora 模型并在 New API v1.0.0 上通过全量隔离验证，已合并并推送至 `main`，发布合并提交 `ee0b797`）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
 
 ## Panel 最新上游 / New API v1.0.0 全量验证与四项真实最小测试（2027-01-02，分支 `feat/panel-stable-media-refresh`）
 
@@ -21,7 +21,7 @@
 - **真实测试基础设施与安全清理**：独立 run 使用规范化本地 auth 副本，禁用签到/旅行/活动/保活/成长/余额刷新/watchdog/metrics/admin，未调用非 dry-run 导入接口；临时容器（`wbmi-live-panel`）与含真实凭据的目录已删除，未触碰生产 `new-api-slave` 或用户现有 Panel 部署。付费成品和原始本地响应仅保留在仓库外私有目录，不进入 Git、发布 ZIP 或公开文档（不公开任务 ID、账号标识、签名 URL）。
 - **未验证范围**：两个 `-f` 模型的真实成功交付、CN 账号当前能力、其余未选模型、视觉质量/客观指标、退款/积分对账、公网 Raw 市场一键安装及生产部署。本分支**尚未推送或合并**，需单独获得用户授权。
 
-## 用户新登录 CN/global 账号复测与 Panel 插件 1.3.0（2027-01-02 至 2027-01-03，分支 `feat/panel-stable-media-refresh`，已本地提交，未推送）
+## 用户新登录 CN/global 账号复测与 Panel 插件 1.3.0（2027-01-02 至 2027-01-03，分支 `feat/panel-stable-media-refresh`，已合并至 `main`，发布合并提交 `ee0b797`）
 
 - **触发与凭据来源核实**：用户表示已在本机测试 Panel 时重新登录了 CN 和 global 账号并要求重测。初次复查误读了根目录旧导出 `wb-accounts-export.zip`（CN token 仍 401、global 可用），经检查本机容器挂载确认：用户的实时登录数据在已退出容器 `wb-local-login-panel` 挂载的 `G:\Intellij_program\workbuddy2api-panel-latest\data\docker-login\auths`（global 文件 mtime 2027-01-02 10:36:19、CN 文件 mtime 2027-01-02 10:43:36）。只把这些 JSON 复制到独立临时目录供一次性隔离 Panel 读取，未修改 G 盘原文件、未调用非 dry-run 导入接口。
 - **真实 `capabilities`（通过 Panel 自身 `auth.LoadDir` 与 `MioraCapabilities`，带完整 `BillingHeaders`；裸 curl 缺这些头会得到误导性 401）**：
@@ -60,7 +60,13 @@
   - `18248e6` `docs(panel): document 1.3.0 model catalog, realm-specific miora and live caveats`（6 个公开文档：`AGENTS.md`、根 `README.md`、插件 README/CHANGELOG、两份 `SKILL.md`）。
   - `10d511c` `chore(panel-skills): rebuild deterministic client ZIPs for 1.3.0 and SKILL docs`（仅上述 3 份白名单 ZIP，未混入源码或文档提交）。
 - **敏感清理与仓库卫生**：本任务自建的两个真实测试 Panel 容器（`wbmi-retest-g-panel`、`wbmi-retest-panel`）已用 `docker rm -f` 精确删除并确认不存在；临时真实凭据副本目录 `F:\Claude\_upstream_refs\live-retest-20270102` 与 `F:\Claude\_upstream_refs\live-retest-g-drive`（含其中的真实 auth 副本、`.bak` 和合成配置）已整体删除。G 盘原始登录目录、根 `wb-accounts-export.zip`、用户容器 `wb-local-login-panel` 和生产 `new-api-slave` 均未读取/修改/重启；三个付费成品仍保存在被 `.gitignore` 忽略的 `.omc/artifacts/live-skill-retest/`（0 个 `.omc` 跟踪文件）。隔离 E2E run `v130-iso-1798906163-3020932` 的容器、网络、volume 均为 0 残留。
-- **未验证与待授权**：其余未实测模型的真实生成质量与计费、退款/对账、公网 Raw 市场一键安装、生产 `new-api-slave` 部署仍未验证。收尾观察到 `new-api-slave` 状态显示 `Up 2 seconds`（自行重启），本任务未对其执行任何启停命令。分支提交仅限本地，推送/合并需用户另行授权。
+- **未验证与待授权**：其余未实测模型的真实生成质量与计费、退款/对账、公网 Raw 市场一键安装、生产 `new-api-slave` 部署仍未验证。收尾观察到 `new-api-slave` 状态显示 `Up 2 seconds`（自行重启），本任务未对其执行任何启停命令。分支提交与合并均已获用户明确授权并推送。
+
+- **发布结果（用户授权推送并合并回 main）**：
+  - 功能分支 `feat/panel-stable-media-refresh`（含 `e6436de`、`18248e6`、`10d511c`、`3e7f115`）推送到 `origin`，保留远端分支；随后 `main` 以 `--no-ff` 合并为 **`ee0b797dd137f13929a03fa00a431a6b0ce39812`** 并推送。两次 push 的实际 pre-push 守卫均检查 **162 个唯一 blob** 通过，未使用 `--no-verify`。
+  - 合并后的 `main`（提交 `ee0b797`）离线复测通过：Panel **74/74**、Image **196/196**、Video **177/177**、harness **9/9**；`CLAUDE.md` 仍为 `@AGENTS.md`。
+  - 推送后核验：`HEAD` 与 `origin/main` 均为 `ee0b797`；GitHub API 递归树（`truncated=false`）共 **123 个 blob**，与 `git ls-tree -r -l ee0b797` 的路径/SHA/大小完全一致。固定提交 `ee0b797` 的 Raw URL 逐字节相等：`index.json`（10,326 字节）、`plugin.js`（26,961 字节）、Panel ZIP（32,923 字节）、Image ZIP（45,191 字节）、Video ZIP（31,972 字节）、`AGENTS.md`（40,920 字节）。
+  - 远端全量凭据审计：用本地 4 个忽略配置与 2 个真实 auth 文件中的 **8 个非空凭据值**扫描远端树全部 **123 个 blob**，命中 **0**（Git blob 哈希已证明远端字节与本地 `git show` 完全一致）。
 
 ## 本机真实授权包与项目文件整理（2027-01-01，分支 `docs/local-credential-handling`）
 
