@@ -72,19 +72,22 @@ Panel 的模型前缀原样透传，不在 Skill 中自动添加 `cn:`：
 | `wan-3.0` | miora；480P/720P/1080P，3–15 秒 |
 | `custom-model-happywan` / `custom-model-happywan-prime` | miora；2–45 秒 |
 | `seedance-2.5` | miora；4–30 秒 |
-| `pixverse-video-v7-f` | miora；3–60 秒；`-f` 促销目前免费，但不保证永久免费 |
+| `pixverse-video-v7-f` | miora **参考生视频**促销模型（描述标“活动限免”）；3–60 秒；首尾帧/参考图模式不支持显式 `aspect_ratio`；2027-01-02 实测上游 502「当前模型暂不可用」，不保证可用或免费 |
+| `cn:kling-video-v4` / `cn:kling-video-v4-flash` / `cn:kling-video-v4.5-preview` | 2027-01-02 实测 CN `capabilities` 新增 miora 视频：Kling v4（720P/1080P，3–30s）、Flash（720P，3–20s）、4.5-preview（480P/1080P，3–45s） |
+| `cn:minimax-video-h3-highspeed` / `cn:minimax-video-h3-lite` | 2027-01-02 实测 CN `capabilities` 新增 miora 视频：480P/768P，4–15 秒（lite 已在本机真实账号 480P/4s 跑通） |
+| `cn:pixverse-video-v7` | 2027-01-02 实测 CN `capabilities` 新增 miora 视频：480P/720P/1080P/2K，3–60 秒 |
 | `cn:MODEL` / `global:MODEL` / `miora:...` | 按前缀选择 CN、国际或强制 miora 通道，原样发送 |
 
 国际版显式选择（固定单模型，不触发默认回退）：
 
 ```bash
 python scripts/generate.py "城市夜景" --base-url http://127.0.0.1:7863 --model global:minimax-h3 --seconds 4 --resolution 768P -o paid.mp4
-python scripts/generate.py "绿叶上的小鸟轻轻移动" --base-url http://127.0.0.1:7863 --model global:pixverse-video-v7-f --seconds 3 --resolution 480P -o free.mp4
+python scripts/generate.py "绿叶上的小鸟轻轻移动" --base-url http://127.0.0.1:7863 --model cn:minimax-video-h3-lite --seconds 4 --resolution 480P -o cn-lite.mp4
 ```
 
-国际版 miora ID 为 `global:minimax-h3`、`global:wan-3.0`、`global:custom-model-happywan`、`global:custom-model-happywan-prime`、`global:seedance-2.5`、`global:pixverse-video-v7-f`；促销 `-f` 是否免费以当次 `actual_credit` 为准。
+国际版 miora ID 为 `global:minimax-h3`、`global:wan-3.0`、`global:custom-model-happywan`、`global:custom-model-happywan-prime`、`global:seedance-2.5`、`global:pixverse-video-v7-f`；促销 `-f` 是否免费以当次 `actual_credit` 为准，且 `pixverse-video-v7-f` 为参考生视频模型——需要参考图时不要在首尾帧模式同时传 `--aspect-ratio`（Panel 本地会返回 400 拒绝，不计上游提交），2027-01-02 实测去掉 `--aspect-ratio` 后上游仍返回 502「当前模型暂不可用」。
 
-以上 miora 模型和参数范围来自上游 2026-12-30 的实测 `capabilities` 报告；每个账号的 catalog 会动态变化，不是永久固定保证。实际可用模型、分辨率、时长和计费以目标 Panel 当时的 `capabilities` 与响应为准。
+以上 miora 模型和参数范围来自 2026-12-30 国际版与 2027-01-02 本机 CN/global 实测 `capabilities`；每个账号的 catalog 会动态变化且**按域不同**，不是永久固定保证。实际可用模型、分辨率、时长和计费以目标 Panel 当时的 `capabilities` 与响应为准。
 
 ## 参数
 
@@ -182,4 +185,6 @@ PYTHONIOENCODING=utf-8 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s 
 
 **隔离验证（2026-12-31）：** 在专用 Docker 网络中运行真实编译的 wb2api-panel（上游 `f0cf9e2`）与 mock 腾讯上游/HTTPS COS，使用未修改的生产脚本完成 miora 文生视频、首帧/尾帧、参考素材、legacy 模型、免费 `pixverse-video-v7-f`（credit=0）、`--no-audio` 等场景的提交→轮询→MP4 下载，并通过 New API rc.53 插件通道完成同样链路；互斥参数、非整数 seconds、超大请求体、非法模型、私网跨源重定向均在提交前被拒绝。该验证只证明协议、参数、下载与凭据隔离行为，不含真实腾讯账号、真实计费或真实视频质量验收。
 
-**仍未验证：** 真实腾讯/WorkBuddy 付费生成、miora 实际出片质量与实际费用。上游 2026-12-30 报告曾给出 `minimax-h3` 768P/4 秒约 40.64 credit 等参考值，那是第三方上游实测，不是本 Skill 的本地测量或价格承诺。Jihuarst 的 2026-11-05 用户实测仍只覆盖当时的 `minimax-video-h3`、`kling-video-v3` 和指定 HTTPS 入口，不外推到 Panel/miora。
+**仍未验证：** 其它未列出的真实腾讯/WorkBuddy 付费生成组合与所有模型的实际出片质量。已实测部分见下：上游 2026-12-30 报告曾给出 `minimax-h3` 768P/4 秒约 40.64 credit 等参考值，那是第三方上游实测，不是本 Skill 的本地测量或价格承诺。Jihuarst 的 2026-11-05 用户实测仍只覆盖当时的 `minimax-video-h3`、`kling-video-v3` 和指定 HTTPS 入口，不外推到 Panel/miora。
+
+**真实账号最小复测（2027-01-02，本机新登录的 CN/global 授权副本，隔离 Panel 容器，固定单模型各一次）：** `cn:minimax-video-h3-lite`（`--seconds 4 --resolution 480P`）真实出片并下载 MP4 成功（363,718 字节，`ftyp` 签名校验通过，SHA-256 `3e99f847249cb9b7f22cd55e98ea59fb188ac8e0b979c1cc78c2975c045f3676`）；`global:pixverse-video-v7-f` 首次带参考图加 `aspect_ratio` 被 Panel 本地 400 拒绝（零上游提交），去掉 `aspect_ratio` 后仅提交一次，上游任务失败返回 502「当前模型暂不可用」，无 MP4、未重试。
