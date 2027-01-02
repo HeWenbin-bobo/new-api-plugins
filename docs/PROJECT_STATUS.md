@@ -1,6 +1,6 @@
 # 项目进度
 
-> 最后更新：2027-01-02（Panel 上游 `803bdb7` 与 New API v1.0.0 全量隔离验证完成；四项授权真实账号最小测试结果已记录）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
+> 最后更新：2027-01-03（使用用户本机新登录的 CN/global 账号完成真实复测；Panel 插件 1.3.0 补入 10 个 CN miora 模型并在 New API v1.0.0 上通过全量隔离验证，已本地提交，未推送）。这里记录跨项目状态与接手入口；长期维护规则见根目录 `AGENTS.md`，MCP 的专项历史见其 `PROJECT_MEMORY.md`。
 
 ## Panel 最新上游 / New API v1.0.0 全量验证与四项真实最小测试（2027-01-02，分支 `feat/panel-stable-media-refresh`）
 
@@ -12,7 +12,7 @@
   - Panel `video_wb2api_panel_newapi.zip`：**30,922 字节**，SHA-256 `24258f83c732dd80c62c454b7fdd8ee000c48d380aa13be6c8def4cdd82cddf7`（6 个条目内容与已发布 1.2.1 完全一致，仅归一化时间戳使哈希可复现）。
   - Image `jihuarst-image.zip`：**44,631 字节**，SHA-256 `3f885c692cf0dc2db31a20401cb981c9f62fe4fba6b3b8ff4ca85033eb7b0573`（4 个条目）。
   - Video `jihuarst-video.zip`：**31,348 字节**，SHA-256 `8c4500c3e20431f1b01913e66a468d89edf622a2e7c793f6cedb1cbc94a6344b`（4 个条目，干净解压测试 177/177 通过）。
-- **真实 capabilities 只读检查**：CN 账号 `/miora/v1/capabilities` 返回 **HTTP 401**，因此本轮只使用 global 账号，不用于 CN 测试。global 账号目录确认图像 `hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f` 与视频 `minimax-h3`、`wan-3.0`、`custom-model-happywan`、`custom-model-happywan-prime`、`seedance-2.5`、`pixverse-video-v7-f` 均存在。
+- **真实 capabilities 只读检查（已于 2027-01-03 更正归因）**：此处当时的 CN HTTP 401 来自根目录旧导出 `wb-accounts-export.zip`（mtime 2027-01-02 00:58:59）中已过期的 CN token，**不是**用户后来在本机 Panel 登录的 CN 账号；用户新登录的 CN/global 凭据位于本机登录容器挂载目录 `G:\Intellij_program\workbuddy2api-panel-latest\data\docker-login\auths`，两者 capabilities 均已实测正常。旧根导出 ZIP 不会随 Panel 内登录自动更新，后续本机真实测试须核对实际 `auth_dir` 与凭据文件 mtime，不能误用旧导出包。global 账号目录确认图像 `hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f` 与视频 `minimax-h3`、`wan-3.0`、`custom-model-happywan`、`custom-model-happywan-prime`、`seedance-2.5`、`pixverse-video-v7-f` 均存在。
 - **已批准四项真实结果（各固定单模型，未跨模型替换）**：
   - `global:gpt-image-2.6-sunburst-f`（免费图像候选）：上游返回 HTTP **502**「当前模型暂不可用」，Panel 报任务终止且未自动重提，**无产物**。首次 502 后诊断操作又重复发送了一次相同请求，第二次同样 502；这是流程执行失误，已明确记录并写入禁止重发规则。两次未自动重提、未换模型。
   - `global:pixverse-video-v7-f`（免费视频候选）：上游返回 HTTP **502**「上游出片失败：当前模型暂不可用」，任务终止，**无产物，未重试**。该观测再次证明 `-f` 促销后缀不保证当前可用或永远免费。
@@ -20,6 +20,47 @@
   - `global:minimax-h3`（付费视频）：**成功**，固定 4s / 768P / 16:9，只轮询原提交任务直至 `completed`，经 Panel `/content` 下载得到 `ftyp` MP4，**929,505 字节**，SHA-256 `6ce92b7101179aebefeb58ee869a5d4bcbe79ed9929bb7427c0dbf78c6be8538`，报告 `usage.credit = 40.64`。未做编解码器/时长或主观画质验收。
 - **真实测试基础设施与安全清理**：独立 run 使用规范化本地 auth 副本，禁用签到/旅行/活动/保活/成长/余额刷新/watchdog/metrics/admin，未调用非 dry-run 导入接口；临时容器（`wbmi-live-panel`）与含真实凭据的目录已删除，未触碰生产 `new-api-slave` 或用户现有 Panel 部署。付费成品和原始本地响应仅保留在仓库外私有目录，不进入 Git、发布 ZIP 或公开文档（不公开任务 ID、账号标识、签名 URL）。
 - **未验证范围**：两个 `-f` 模型的真实成功交付、CN 账号当前能力、其余未选模型、视觉质量/客观指标、退款/积分对账、公网 Raw 市场一键安装及生产部署。本分支**尚未推送或合并**，需单独获得用户授权。
+
+## 用户新登录 CN/global 账号复测与 Panel 插件 1.3.0（2027-01-02 至 2027-01-03，分支 `feat/panel-stable-media-refresh`，已本地提交，未推送）
+
+- **触发与凭据来源核实**：用户表示已在本机测试 Panel 时重新登录了 CN 和 global 账号并要求重测。初次复查误读了根目录旧导出 `wb-accounts-export.zip`（CN token 仍 401、global 可用），经检查本机容器挂载确认：用户的实时登录数据在已退出容器 `wb-local-login-panel` 挂载的 `G:\Intellij_program\workbuddy2api-panel-latest\data\docker-login\auths`（global 文件 mtime 2027-01-02 10:36:19、CN 文件 mtime 2027-01-02 10:43:36）。只把这些 JSON 复制到独立临时目录供一次性隔离 Panel 读取，未修改 G 盘原文件、未调用非 dry-run 导入接口。
+- **真实 `capabilities`（通过 Panel 自身 `auth.LoadDir` 与 `MioraCapabilities`，带完整 `BillingHeaders`；裸 curl 缺这些头会得到误导性 401）**：
+  - CN `ok: true`：图像 5 个——`hy-image-3.5`（2K，默认，参考图≤5）、`hy-image-3.5-preview`（1K/1.5K/2K，默认 1.5K，≤10）、`kling-image-v4`（2K/4K/8K，默认 2K，≤10）、`minimax-image-h3`（1K/2K/4K，默认 2K）、`minimax-image-h3-highspeed`（1K/2K/4K，默认 2K）；视频 9 个——`minimax-h3`（默认，768P/2K，4–15s）、`custom-model-happywan`、`custom-model-happywan-prime`（480P–1080P，2–45s）、`kling-video-v4`（720P/1080P，3–30s）、`kling-video-v4-flash`（720P，3–20s）、`kling-video-v4.5-preview`（480P/1080P，3–45s）、`minimax-video-h3-highspeed`（480P/768P，4–15s）、`minimax-video-h3-lite`（480P/768P，4–15s）、`pixverse-video-v7`（480P/720P/1080P/2K，3–60s）。
+  - global `ok: true`：图像 4 个（`hy-image-3.5-official`、`nano-banana-3`、`midjourney-v8.2`、`gpt-image-2.6-sunburst-f`），视频 6 个（`minimax-h3`、`wan-3.0`、`custom-model-happywan`、`custom-model-happywan-prime`、`seedance-2.5`、`pixverse-video-v7-f`）。
+  - 关键结论：**CN 与 global 目录按域不同**。1.2.1 漏掉了 CN 独有的 10 个新 miora 模型 ID（6 视频 + 4 图像）；这 10 个 `cn:` 显式名称已核对与 New API v1.0.0 源码中全部 17 个内置插件的模型名（大小写不敏感）零冲突。
+- **插件 1.3.0 改动**：
+  - `meta.models` 从 27 扩为 **37**（视频 **21** + 图片 **16**），新增 `cn:kling-video-v4`、`cn:kling-video-v4-flash`、`cn:kling-video-v4.5-preview`、`cn:minimax-video-h3-highspeed`、`cn:minimax-video-h3-lite`、`cn:pixverse-video-v7` 与 `cn:hy-image-3.5-preview`、`cn:kling-image-v4`、`cn:minimax-image-h3`、`cn:minimax-image-h3-highspeed`；`openai_video`/`openai_image` 分协议 `models`、`usageProfiles`、`package.json` 与 `index.json` 同步，`plugin.js` LF SHA-256 为 `3dcf4e3680567fcfde8f815115c7c0640105e4d606d50e87c4c0405b25b7eeb5`。
+  - 纵深防御加固：`imageSubmitBody` 在提交前再次调用 `validateImageMask` 与 `validateImageSizeExclusion`，并把 `validateImageMask` 收紧为仅非 `miora:` 前缀且 `cn:` 归一化后为 `hunyuan-image-alpha-edit` 才允许 `mask`（拦截 fixture/通用任务驱动绕过 `decodeRequest` 直接调 submit 的路径）。
+  - 测试与 mock 同步：离线测试按 TDD 先 RED（74 项中 3 失败）后 GREEN **74/74**；`mock_upstream.py` 的 CN/global capabilities 改为按域不同并补新模型参数约束；`newapi_e2e.py` 模型表扩至 21 视频 / 16 图像（15 文生图），增加 `VIDEO_RESOLUTION` 合法分辨率映射与 `cn:`/`global:` 按次新增任务 realm 断言。
+  - 两个 Skill 的 `scripts/` 未改动（已支持任意合法 `--model` 原样透传，自动应用 miora 规则）；两份 `SKILL.md` 更新了 2027-01-02 按域目录、CN 新模型显式调用示例、`-f` 真实可用性风险、`pixverse-video-v7-f` 参考生视频/首尾帧禁 `aspect_ratio` 规则，以及图片实际格式与 `-o` 扩展名可能不一致的说明。
+- **离线、官方工具链与隔离 Docker 验证（全部实际执行）**：
+  - 离线：Panel `npm test` **74/74**、Image Skill **196/196**、Video Skill **177/177**、harness 单测 **9/9**、push guard `node --test .githooks/check-push.test.js` **40/40**（0 fail / 0 skip）。
+  - 官方工具链：在固定 digest `calciumion/new-api@sha256:bfe5e40a3e03e2289857f2976ae91501c2af3f8710ae6e88bdc143d1f51241f4`（label revision `6c4073c5522ea6324d5933aa2bce558573e1deda`，`v1.0.0`）容器内 `plugin lint` 输出 `plugin workbuddy-panel-video@1.3.0 is valid`，`plugin test` 输出 `plugin fixture passed: 20/20 cases`。
+  - 隔离全矩阵：run ID `v130-iso-1798906163-3020932`（Panel `803bdb7` 固定 revision 干净源码编译 + 带 provenance 二进制 + mock 腾讯上游/自签 HTTPS COS + run 专属 New API Docker volume；先安装 1.3.0 插件和 type 61 渠道，再按流程停容器对该 run volume 注入合成配额后重跑）。最终 **44/44** 通过：36 个主模型结果（21 视频 MP4 `ftyp`、15 生图 `data`）+ 7 个附加场景（b64_json、参数拒绝、multipart 视频参考图、legacy mask、miora 多图 edits、miora mask 拒绝、Range 206）+ `global_realm_routing`；10 个新增 `cn:` 模型均验证当次上游任务 `realm=cn`。测试后已用同一 `WBMI_E2E_RUN_ID` 执行 `e2e_env.py stop`，确认该 run 的容器、网络、volume 均为 0 残留。
+  - 生产 Skill CLI 场景（独立一次性容器，单文件只读挂载合成 `config.json`，挂载本次 run 的 `ca.crt` 以 `SSL_CERT_FILE` 信任自签 mock COS，不覆盖产品目录）：Image **12/12**、Video **13/13** 通过；另加 `cn:minimax-image-h3-highspeed`（2K）与 `cn:kling-video-v4-flash`（3s/720P）两个生产 CLI 调用，均成功且上游记录 `realm=cn`。
+- **本轮真实账号最小复测结果**（在隔离临时 Panel 容器 `wbmi-retest-g-panel`、挂载 G 盘 auth 副本、关闭全部后台签到/活动/保活/指标等副作用任务下，用真实生产 CLI/HTTP 固定单模型各一次，无任何上游任务后重试）：
+
+| 模型（渠道/入口） | 参数 | 结果 | 成品/大小/SHA-256 或错误 | 实际 credit |
+| --- | --- | --- | --- | --- |
+| `global:gpt-image-2.6-sunburst-f`（Panel HTTP） | 文生图 | 失败（上游 502「当前模型暂不可用」） | 无产物；本轮 1 次提交，未重试 | 未扣费记录（`credit=-`） |
+| `global:pixverse-video-v7-f`（Panel HTTP，带参考图） | 3s / 480P / 首轮带 `aspect_ratio=16:9` | 首轮 Panel **本地 400**（首尾帧模式不支持 `aspect_ratio`） | 0 上游提交、零费用 | 0 |
+| `global:pixverse-video-v7-f`（Panel HTTP，带参考图） | 3s / 480P / 去掉 `aspect_ratio` | 失败（上游任务后 502「上游出片失败：当前模型暂不可用」） | 无产物；只提交这 1 次有效上游请求，未重试 | `credit=-` |
+| `cn:hy-image-3.5`（Image Skill 生产 CLI） | 默认 | **成功** | PNG，4,291,802 字节，SHA-256 `1745a440712d3fff17ccaf286f9a195a8f6098e00b12d9d4f0b2848fd24e8b41` | **2.18** |
+| `cn:minimax-image-h3`（Image Skill 生产 CLI，新模型） | 默认 | **成功** | 实际返回 **JPEG** 字节（保存于指定 `.png` 文件名），930,983 字节，SHA-256 `7ae6d8a3a391f9722b1f7c62365ddd508eeb146e4a4f80c85ee00873e1d8f842` | **4.58** |
+| `cn:minimax-video-h3-lite`（Video Skill 生产 CLI，新模型） | `--seconds 4 --resolution 480P` | **成功** | MP4 `ftyp`，363,718 字节，SHA-256 `3e99f847249cb9b7f22cd55e98ea59fb188ac8e0b979c1cc78c2975c045f3676` | **23.22**（从本地 Panel stderr 最终结算行读取，未新发请求） |
+
+  - 诚实边界：CN 新模型中本次只真实出图/出片验证了 `cn:minimax-image-h3` 与 `cn:minimax-video-h3-lite`（另 `cn:hy-image-3.5` 是 CN miora 默认图像模型），其余 8 个新增 `cn:` 声明仅通过 `capabilities` 只读目录与隔离 mock 验证，**未逐一真实付费生成**。两个 global `-f` 促销模型在真实环境**当前均不可用（上游 502）**，不能对用户宣称“免费模型可用”。所有付费产物只留在忽略/仓库外私有位置，公开记录不含真实任务 ID、账号 ID/手机号、rid 或签名 URL。
+- **确定性 ZIP（已从重建后的文件读回 SHA-256，两次连续重建 `cmp` 逐字节一致）**：
+  - `video_wb2api_panel_newapi/video_wb2api_panel_newapi.zip`：**32,923 字节**，SHA-256 `3bcad5eb3fc5733cc958206a87903e76e854abe86bc3a44120addc064a442a25`（6 个白名单条目）。
+  - `jihuarst-image/jihuarst-image.zip`：**45,191 字节**，SHA-256 `9bef7575650e5f02ad4c6739d828f2d68ef7adabae3305326a2effb523fa2d2b`（4 条目；脚本未改，仅 `SKILL.md` 更新）。
+  - `jihuarst-video/jihuarst-video.zip`：**31,972 字节**，SHA-256 `7d49f93a8f2b85fe5fa0c3eb7413210d4b0d24c923ed030648ae47a333c19872`（4 条目；脚本未改，仅 `SKILL.md` 更新）。
+  - 14 个 ZIP 条目全部对照 Git blob 校验（代码/脚本/测试逐字节相等），干净临时目录解压离线测试分别为 **74/74、196/196、177/177**（退出码均 0）。凭据审计扫描了 4 个本地忽略配置中的非空凭据与 2 个 G 盘真实 auth 文件中的非空凭据（共 8 个非空值），在条目内容及原始 ZIP 字节中命中 **0**。
+- **本地提交（分支 `feat/panel-stable-media-refresh`，均带详细 body，未推送）**：
+  - `e6436de` `feat(panel-plugin): release 1.3.0 with CN miora catalog and submit-time guards`（6 文件：插件源码、`package.json`、离线测试、mock 上游、`newapi_e2e.py`、`index.json`）。
+  - `18248e6` `docs(panel): document 1.3.0 model catalog, realm-specific miora and live caveats`（6 个公开文档：`AGENTS.md`、根 `README.md`、插件 README/CHANGELOG、两份 `SKILL.md`）。
+  - `10d511c` `chore(panel-skills): rebuild deterministic client ZIPs for 1.3.0 and SKILL docs`（仅上述 3 份白名单 ZIP，未混入源码或文档提交）。
+- **敏感清理与仓库卫生**：本任务自建的两个真实测试 Panel 容器（`wbmi-retest-g-panel`、`wbmi-retest-panel`）已用 `docker rm -f` 精确删除并确认不存在；临时真实凭据副本目录 `F:\Claude\_upstream_refs\live-retest-20270102` 与 `F:\Claude\_upstream_refs\live-retest-g-drive`（含其中的真实 auth 副本、`.bak` 和合成配置）已整体删除。G 盘原始登录目录、根 `wb-accounts-export.zip`、用户容器 `wb-local-login-panel` 和生产 `new-api-slave` 均未读取/修改/重启；三个付费成品仍保存在被 `.gitignore` 忽略的 `.omc/artifacts/live-skill-retest/`（0 个 `.omc` 跟踪文件）。隔离 E2E run `v130-iso-1798906163-3020932` 的容器、网络、volume 均为 0 残留。
+- **未验证与待授权**：其余未实测模型的真实生成质量与计费、退款/对账、公网 Raw 市场一键安装、生产 `new-api-slave` 部署仍未验证。收尾观察到 `new-api-slave` 状态显示 `Up 2 seconds`（自行重启），本任务未对其执行任何启停命令。分支提交仅限本地，推送/合并需用户另行授权。
 
 ## 本机真实授权包与项目文件整理（2027-01-01，分支 `docs/local-credential-handling`）
 
